@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '1.0.0'
+          version = '1.1.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -90,6 +90,10 @@ jobs:
 
           /** Menerima gift langsung dari TikTok LIVE lalu menjalankan perintah Minecraft. */
           public class ParkourLive implements ModInitializer {
+              static ParkourLive instance;
+              static volatile String status = "Belum tersambung";
+              private volatile boolean enabled = true;
+              private volatile int generation;
               private final Queue<String> commands = new ConcurrentLinkedQueue<>();
               private final Properties config = new Properties();
               private volatile LiveClient client;
@@ -100,6 +104,7 @@ jobs:
 
               @Override
               public void onInitialize() {
+                  instance = this;
                   loadConfig();
                   ServerLifecycleEvents.SERVER_STARTED.register(server -> {
                       ticks = 0;
@@ -112,7 +117,7 @@ jobs:
 
               private void tick(MinecraftServer server) {
                   ticks++;
-                  if (ticks % 600 == 1 && client == null && !connecting) connect();
+                  if (ticks % 600 == 1 && enabled && client == null && !connecting) connect();
 
                   if (notice != null) {
                       run(server, "tellraw @a {\"text\":\"" + notice + "\"}");
@@ -166,36 +171,98 @@ jobs:
                   }
               }
 
-              private void connect() {
+              private synchronized void connect() {
+                  String user = config.getProperty("username", "").trim();
+                  if (user.isEmpty()) {
+                      status = "Isi username dulu";
+                      return;
+                  }
                   connecting = true;
+                  status = "Menyambungkan @" + user + "...";
+                  int mine = ++generation;
                   Thread thread = new Thread(() -> {
                       try {
-                          LiveClient live = TikTokLive.newClient(config.getProperty("username"))
-                                  .onGift((c, event) -> addGift(event.getGift().getName(), event.getCombo()))
-                                  .onDisconnected((c, event) -> client = null)
+                          LiveClient live = TikTokLive.newClient(user)
+                                  .onGift((c, event) -> {
+                                      if (mine == generation) addGift(event.getGift().getName(), event.getCombo());
+                                  })
+                                  .onDisconnected((c, event) -> {
+                                      if (mine == generation) {
+                                          client = null;
+                                          status = "Terputus";
+                                      }
+                                  })
                                   .buildAndConnect();
-                          if (running) {
-                              client = live;
-                              notice = "[ParkourLive] Terhubung ke TikTok LIVE";
-                          } else {
-                              live.disconnect();
+                          synchronized (this) {
+                              if (mine == generation && running) {
+                                  client = live;
+                                  status = "Terhubung @" + user;
+                                  notice = "[ParkourLive] Terhubung ke TikTok LIVE";
+                              } else {
+                                  live.disconnect();
+                              }
                           }
                       } catch (Throwable e) {
                           System.err.println("[ParkourLive] Gagal terhubung: " + e);
-                          notice = "[ParkourLive] Belum terhubung. Pastikan sudah LIVE, dicoba lagi 30 detik";
+                          if (mine == generation) {
+                              status = "Gagal. Sudah LIVE? Dicoba lagi 30 detik";
+                              notice = "[ParkourLive] Belum terhubung. Pastikan sudah LIVE";
+                          }
                       } finally {
-                          connecting = false;
+                          if (mine == generation) connecting = false;
                       }
                   }, "parkourlive-tiktok");
                   thread.setDaemon(true);
                   thread.start();
               }
 
-              private void disconnect() {
-                  running = false;
+              private synchronized void drop() {
+                  generation++;
+                  connecting = false;
                   LiveClient live = client;
                   client = null;
                   if (live != null) live.disconnect();
+                  status = "Belum tersambung";
+              }
+
+              private void disconnect() {
+                  running = false;
+                  drop();
+              }
+
+              // Dipakai oleh menu
+              String get(String key) {
+                  return config.getProperty(key, "");
+              }
+
+              void set(String key, String value) {
+                  config.setProperty(key, value);
+                  save();
+              }
+
+              void connectAs(String user) {
+                  drop();
+                  enabled = true;
+                  set("username", user.trim().replace("@", ""));
+                  connect();
+              }
+
+              void stopConnection() {
+                  enabled = false;
+                  drop();
+              }
+
+              void test(String gift) {
+                  addGift(gift, 1);
+              }
+
+              private void save() {
+                  Path file = FabricLoader.getInstance().getConfigDir().resolve("parkourlive.properties");
+                  try (var out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                      config.store(out, "Parkour Live: nama gift = perintah");
+                  } catch (IOException e) {
+                      System.err.println("[ParkourLive] Gagal menyimpan config: " + e.getMessage());
+                  }
               }
 
               private void addGift(String name, int combo) {
@@ -207,14 +274,137 @@ jobs:
               }
           }
           EOF
+          cat > parkourlive/src/main/java/com/parkourlive/ParkourLiveClient.java <<'EOF'
+          package com.parkourlive;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+          import net.fabricmc.fabric.api.client.screen.v1.Screens;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.screens.PauseScreen;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.network.chat.Component;
+
+          /** Menambah tombol "Parkour Live" di menu pause. */
+          public class ParkourLiveClient implements ClientModInitializer {
+              @Override
+              public void onInitializeClient() {
+                  ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
+                      if (screen instanceof PauseScreen) {
+                          Screens.getWidgets(screen).add(Button.builder(Component.literal("Parkour Live"),
+                                          b -> Minecraft.getInstance().gui.setScreen(new SettingsScreen(screen)))
+                                  .bounds(4, 4, 90, 20).build());
+                      }
+                  });
+              }
+          }
+          EOF
+          cat > parkourlive/src/main/java/com/parkourlive/SettingsScreen.java <<'EOF'
+          package com.parkourlive;
+
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.components.EditBox;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+
+          public class SettingsScreen extends Screen {
+              private static final String[] GIFTS = {
+                      "rose", "tiktok", "finger heart", "gg", "ice cream cone", "doughnut", "hand heart", "galaxy"};
+
+              // Nama efek dan perintahnya
+              private static final String[][] EFFECTS = {
+                      {"Naik 3", "execute as @a at @s run tp @s ~ ~3 ~"},
+                      {"Naik 10", "execute as @a at @s run tp @s ~ ~10 ~; effect give @a slow_falling 10"},
+                      {"Terbang", "execute as @a at @s run tp @s ~ ~25 ~; effect give @a levitation 5 3"},
+                      {"Perisai", "effect give @a resistance 30 4; effect give @a fire_resistance 30"},
+                      {"Lompat", "effect give @a jump_boost 10 1"},
+                      {"Lambat", "effect give @a slowness 5 2"},
+                      {"Buta", "effect give @a blindness 5"},
+                      {"Mundur", "execute as @a at @s run tp @s ^ ^1 ^-4"},
+                      {"Mati", ""}};
+
+              private final Screen parent;
+              private EditBox username;
+              private Button status;
+
+              public SettingsScreen(Screen parent) {
+                  super(Component.literal("Parkour Live"));
+                  this.parent = parent;
+              }
+
+              @Override
+              protected void init() {
+                  ParkourLive mod = ParkourLive.instance;
+                  int w = Math.min(width - 10, 320);
+                  int left = (width - w) / 2;
+                  int half = w / 2;
+
+                  status = button(left, 4, w, ParkourLive.status, b -> { });
+                  status.active = false;
+
+                  String typed = username == null ? mod.get("username") : username.getValue();
+                  username = new EditBox(font, left, 28, w, 20, Component.literal("Username TikTok"));
+                  username.setMaxLength(32);
+                  username.setValue(typed);
+                  addRenderableWidget(username);
+
+                  button(left, 52, half - 2, "Sambungkan", b -> mod.connectAs(username.getValue()));
+                  button(left + half + 2, 52, half - 2, "Putuskan", b -> mod.stopConnection());
+
+                  for (int i = 0; i < GIFTS.length; i++) {
+                      String gift = GIFTS[i];
+                      int x = left + (i % 2) * (half + 2);
+                      int y = 78 + (i / 2) * 22;
+                      button(x, y, half - 34, label(gift), b -> {
+                          int next = (indexOf(mod.get(gift)) + 1) % EFFECTS.length;
+                          mod.set(gift, EFFECTS[next][1]);
+                          b.setMessage(Component.literal(label(gift)));
+                      });
+                      button(x + half - 33, y, 31, "Tes", b -> {
+                          mod.test(gift);
+                          Minecraft.getInstance().gui.setScreen(null);
+                      });
+                  }
+
+                  button(left, 170, w, "Selesai", b -> onClose());
+              }
+
+              private Button button(int x, int y, int w, String text, Button.OnPress action) {
+                  return addRenderableWidget(Button.builder(Component.literal(text), action).bounds(x, y, w, 20).build());
+              }
+
+              private static int indexOf(String command) {
+                  for (int i = 0; i < EFFECTS.length; i++) {
+                      if (EFFECTS[i][1].equals(command)) return i;
+                  }
+                  return -1;
+              }
+
+              private static String label(String gift) {
+                  int i = indexOf(ParkourLive.instance.get(gift));
+                  return gift + ": " + (i < 0 ? "Custom" : EFFECTS[i][0]);
+              }
+
+              @Override
+              public void tick() {
+                  status.setMessage(Component.literal(ParkourLive.status));
+              }
+
+              @Override
+              public void onClose() {
+                  Minecraft.getInstance().gui.setScreen(parent);
+              }
+          }
+          EOF
           cat > parkourlive/src/main/resources/fabric.mod.json <<'EOF'
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "name": "Parkour Live",
             "environment": "*",
-            "entrypoints": { "main": ["com.parkourlive.ParkourLive"] },
+            "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
             "depends": {
               "fabricloader": ">=0.19.0",
               "minecraft": "~26.2",
