@@ -30,7 +30,7 @@ jobs:
           }
 
           dependencies {
-              bundle('com.github.jwdeveloper.TikTok-Live-Java:Client:1.13.0-Release') {
+              bundle('com.github.jwdeveloper.TikTok-Live-Java:Client:1.11.8-Release') {
                   exclude group: 'com.google.code.gson'
                   exclude group: 'org.slf4j'
               }
@@ -244,6 +244,15 @@ jobs:
             echo '## Error build'
             echo '```'
             grep -E -A4 'error:|went wrong|Could not' parkourlive/build.log | head -n 40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Daftar kelas TikTok (hanya jika gagal)
+        if: failure()
+        run: |
+          {
+            echo '## Kelas TikTok'
+            echo '```'
+            find ~/.gradle -name '*.jar' -path '*jwdeveloper*' -exec unzip -Z1 {} \; | grep -E '/(TikTokLive|LiveClient)\.class$' || echo 'tidak ditemukan'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
