@@ -4,8 +4,225 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: unzip -o parkourlive-source.zip
+      - name: Buat semua file mod
+        run: |
+          mkdir -p parkourlive parkourlive/src/main/java/com/parkourlive parkourlive/src/main/resources
+          cat > parkourlive/build.gradle <<'EOF'
+          plugins {
+              id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
+          }
+
+          version = '1.0.0'
+          group = 'com.parkourlive'
+
+          repositories {
+              mavenCentral()
+              // JitPack HANYA untuk library TikTok
+              maven {
+                  url = 'https://jitpack.io'
+                  content { includeGroupByRegex 'com\\.github\\.jwdeveloper.*' }
+              }
+          }
+
+          configurations {
+              bundle
+              implementation.extendsFrom bundle
+          }
+
+          dependencies {
+              bundle('com.github.jwdeveloper.TikTok-Live-Java:Client:1.13.0-Release') {
+                  exclude group: 'com.google.code.gson'
+                  exclude group: 'org.slf4j'
+              }
+              minecraft 'com.mojang:minecraft:26.2'
+              implementation 'net.fabricmc:fabric-loader:0.19.3'
+              implementation 'net.fabricmc.fabric-api:fabric-api:0.161.0+26.2'
+          }
+
+          java {
+              toolchain { languageVersion = JavaLanguageVersion.of(25) }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.encoding = 'UTF-8'
+              options.release = 25
+          }
+
+          // Masukkan library TikTok ke dalam jar mod
+          jar {
+              duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+              from { configurations.bundle.collect { it.isDirectory() ? it : zipTree(it) } }
+              exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class'
+          }
+          EOF
+          cat > parkourlive/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2G
+          EOF
+          cat > parkourlive/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'parkourlive'
+          EOF
+          cat > parkourlive/src/main/java/com/parkourlive/ParkourLive.java <<'EOF'
+          package com.parkourlive;
+
+          import io.github.jwdeveloper.tiktok.TikTokLive;
+          import io.github.jwdeveloper.tiktok.live.LiveClient;
+          import net.fabricmc.api.ModInitializer;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+          import net.fabricmc.loader.api.FabricLoader;
+          import net.minecraft.server.MinecraftServer;
+
+          import java.io.IOException;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Locale;
+          import java.util.Properties;
+          import java.util.Queue;
+          import java.util.concurrent.ConcurrentLinkedQueue;
+
+          /** Menerima gift langsung dari TikTok LIVE lalu menjalankan perintah Minecraft. */
+          public class ParkourLive implements ModInitializer {
+              private final Queue<String> commands = new ConcurrentLinkedQueue<>();
+              private final Properties config = new Properties();
+              private volatile LiveClient client;
+              private volatile boolean connecting;
+              private volatile boolean running;
+              private volatile String notice;
+              private long ticks;
+
+              @Override
+              public void onInitialize() {
+                  loadConfig();
+                  ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+                      ticks = 0;
+                      running = true;
+                      commands.clear();
+                  });
+                  ServerTickEvents.END_SERVER_TICK.register(this::tick);
+                  ServerLifecycleEvents.SERVER_STOPPING.register(server -> disconnect());
+              }
+
+              private void tick(MinecraftServer server) {
+                  ticks++;
+                  if (ticks % 600 == 1 && client == null && !connecting) connect();
+
+                  if (notice != null) {
+                      run(server, "tellraw @a {\"text\":\"" + notice + "\"}");
+                      notice = null;
+                  }
+                  // Satu aksi tiap 4 tick supaya gift beruntun tidak bikin lag
+                  if (ticks % 4 == 0) {
+                      String next = commands.poll();
+                      if (next != null) {
+                          for (String part : next.split(";")) run(server, part.trim());
+                      }
+                  }
+                  if (ticks % 2 == 0) {
+                      long s = ticks / 20;
+                      run(server, String.format(Locale.ROOT,
+                              "title @a actionbar {\"text\":\"%d:%02d.%d\"}", s / 60, s % 60, (ticks % 20) / 2));
+                  }
+              }
+
+              private void run(MinecraftServer server, String command) {
+                  if (command.isEmpty()) return;
+                  server.getCommands().performPrefixedCommand(
+                          server.createCommandSourceStack().withSuppressedOutput(), command);
+              }
+
+              private void loadConfig() {
+                  // Nama gift (huruf kecil) = perintah. Beberapa perintah dipisah titik koma.
+                  config.setProperty("username", "zyanxiters");
+                  config.setProperty("rose", "execute as @a at @s run tp @s ~ ~3 ~");
+                  config.setProperty("tiktok", "effect give @a slowness 5 2");
+                  config.setProperty("finger heart", "effect give @a resistance 30 4; effect give @a fire_resistance 30");
+                  config.setProperty("gg", "effect give @a jump_boost 10 1");
+                  config.setProperty("ice cream cone", "effect give @a blindness 5");
+                  config.setProperty("doughnut", "execute as @a at @s run tp @s ^ ^1 ^-4");
+                  config.setProperty("hand heart", "execute as @a at @s run tp @s ~ ~10 ~; effect give @a slow_falling 10");
+                  config.setProperty("galaxy", "execute as @a at @s run tp @s ~ ~25 ~; effect give @a levitation 5 3");
+
+                  Path file = FabricLoader.getInstance().getConfigDir().resolve("parkourlive.properties");
+                  try {
+                      if (Files.exists(file)) {
+                          try (var in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                              config.load(in);
+                          }
+                      } else {
+                          try (var out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                              config.store(out, "Parkour Live: nama gift = perintah");
+                          }
+                      }
+                  } catch (IOException e) {
+                      System.err.println("[ParkourLive] Gagal membaca config: " + e.getMessage());
+                  }
+              }
+
+              private void connect() {
+                  connecting = true;
+                  Thread thread = new Thread(() -> {
+                      try {
+                          LiveClient live = TikTokLive.newClient(config.getProperty("username"))
+                                  .onGift((c, event) -> addGift(event.getGift().getName(), event.getCombo()))
+                                  .onDisconnected((c, event) -> client = null)
+                                  .buildAndConnect();
+                          if (running) {
+                              client = live;
+                              notice = "[ParkourLive] Terhubung ke TikTok LIVE";
+                          } else {
+                              live.disconnect();
+                          }
+                      } catch (Throwable e) {
+                          System.err.println("[ParkourLive] Gagal terhubung: " + e);
+                          notice = "[ParkourLive] Belum terhubung. Pastikan sudah LIVE, dicoba lagi 30 detik";
+                      } finally {
+                          connecting = false;
+                      }
+                  }, "parkourlive-tiktok");
+                  thread.setDaemon(true);
+                  thread.start();
+              }
+
+              private void disconnect() {
+                  running = false;
+                  LiveClient live = client;
+                  client = null;
+                  if (live != null) live.disconnect();
+              }
+
+              private void addGift(String name, int combo) {
+                  String gift = name.toLowerCase(Locale.ROOT);
+                  String command = config.getProperty(gift);
+                  if (command == null || gift.equals("username")) return;
+                  int count = Math.max(1, Math.min(combo, 20));
+                  for (int i = 0; i < count && commands.size() < 200; i++) commands.add(command);
+              }
+          }
+          EOF
+          cat > parkourlive/src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "parkourlive",
+            "version": "1.0.0",
+            "name": "Parkour Live",
+            "environment": "*",
+            "entrypoints": { "main": ["com.parkourlive.ParkourLive"] },
+            "depends": {
+              "fabricloader": ">=0.19.0",
+              "minecraft": "~26.2",
+              "java": ">=25",
+              "fabric-api": "*"
+            }
+          }
+          EOF
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -13,10 +230,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.5.1'
-      - run: gradle build --stacktrace
+      - name: Build mod
         working-directory: parkourlive
+        run: |
+          set -o pipefail
+          gradle build 2>&1 | tee build.log
       - name: Cek library TikTok ada di dalam mod
         run: unzip -l parkourlive/build/libs/*.jar | grep 'io/github/jwdeveloper/tiktok/TikTokLive.class'
+      - name: Tulis error ke halaman Summary
+        if: failure()
+        run: |
+          {
+            echo '## Error build'
+            echo '```'
+            grep -E -A4 'error:|went wrong|Could not' parkourlive/build.log | head -n 40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: parkourlive-mod
