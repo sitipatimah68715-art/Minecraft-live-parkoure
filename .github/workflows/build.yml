@@ -13,10 +13,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.5.1'
-      - run: gradle build --stacktrace
+      - name: Build (diulang jika unduhan timeout)
         working-directory: parkourlive
+        run: |
+          for i in 1 2 3 4 5; do
+            gradle build \
+              -Dorg.gradle.internal.http.connectionTimeout=180000 \
+              -Dorg.gradle.internal.http.socketTimeout=180000 && exit 0
+            echo "Gagal, coba lagi dalam 90 detik ($i/5)"
+            sleep 90
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: parkourlive-jar
           path: parkourlive/build/libs/*.jar
           if-no-files-found: error
+
