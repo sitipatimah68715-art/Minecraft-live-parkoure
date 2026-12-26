@@ -839,11 +839,11 @@ jobs:
                   String state = ParkourLive.punchOn ? "ON" : "OFF";
                   int w = 18 + mc.font.width("PUNCH " + state) + 8;
                   int x = (width - w) / 2 + ParkourLive.hudX[3];
-                  int y = 40 + ParkourLive.hudY[3];
-                  g.fill(x, y, x + w, y + 18, 0x90000000);
-                  g.item(icon, x + 2, y + 1);
-                  g.text(mc.font, "PUNCH ", x + 20, y + 5, 0xFFFFFFFF);
-                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), y + 5, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
+                  int badgeY = 40 + ParkourLive.hudY[3];
+                  g.fill(x, badgeY, x + w, badgeY + 18, 0x90000000);
+                  g.item(icon, x + 2, badgeY + 1);
+                  g.text(mc.font, "PUNCH ", x + 20, badgeY + 5, 0xFFFFFFFF);
+                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), badgeY + 5, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
 
                   long age = now - ParkourLive.punchAt;
                   if (age < 450) {
