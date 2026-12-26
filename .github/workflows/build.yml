@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '1.3.0'
+          version = '1.5.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -158,6 +158,34 @@ jobs:
               private long startTick;
               private long resetAt;
               private long pauseAuto;
+              private long pausedAt = -1;
+              private long holdUntil;
+              private int level;
+              private static final String FINISH = "-193 52 1047 90 0";
+              // Titik spawn level 1-100 dari datapack map; "" = bagian lanjutan level sebelumnya
+              private static final String[] SPAWN = {
+                      "-137 52 853 270 0", "-117 52 855 235 0", "-95 57 864 235 0", "-74 54 864 245 0", "-53 52 856 270 0",
+                      "-32 57 857 270 0", "-12 60 849 270 0", "13 52 858 180 0", "31 59 865 235 0", "52 23 856 310 0",
+                      "57 41 875 0 0", "43 38 885 180 0", "27 52 875 180 0", "5 52 885 180 0", "-18 2 881 90 0",
+                      "-35 50 886 90 0", "-57 56 880 40 0", "-78 47 872 90 0", "-98 44 869 90 0", "-120 53 879 90 0",
+                      "-123 58 890 90 0", "-116 52 893 270 0", "-94 55 907 270 0", "-74 59 890 270 0", "-54 60 906 270 0",
+                      "-31 55 903 180 0", "-10 3 893 345 0", "9 48 895 230 0", "31 57 890 330 0", "53 52 896 305 0",
+                      "52 57 912 0 0", "49 20 920 90 0", "28 58 922 180 0", "7 55 925 90 0", "-20 52 914 110 0",
+                      "-35 55 910 45 0", "-57 56 912 45 0", "-77 42 924 55 0", "-98 60 915 90 0", "-122 52 926 140 0",
+                      "-137 58 932 0 0", "-115 59 935 0 0", "-96 60 948 270 0", "-74 35 945 270 0", "-53 60 933 315 0",
+                      "-32 7 934 270 0", "-12 54 942 295 0", "13 52 937 0 0", "31 41 937 270 0", "51 54 942 270 0",
+                      "53 57 952 0 0", "48 57 969 110 0", "23 52 955 0 0", "7 59 964 90 0", "-15 51 961 90 0",
+                      "-35 51 969 90 0", "-57 58 966 180 0", "-78 21 958 90 0", "-98 57 953 90 0", "-119 58 970 90 0",
+                      "-137 55 974 0 0", "-117 59 974 270 0", "-96 59 990 270 0", "-70 49 990 270 0", "-53 59 974 270 0",
+                      "-31 52 983 270 0", "-10 52 983 270 0", "8 59 991 270 0", "31 58 982 0 0", "52 58 983 0 0",
+                      "68 52 994 45 0", "", "28 44 1004 60 0", "1 23 1009 180 0", "-20 20 1008 160 0",
+                      "-41 43 997 0 0", "-56 58 1012 120 0", "-78 56 1013 110 0", "-98 54 995 90 0", "-120 59 1013 180 0",
+                      "-136 3 1019 270 0", "-115 48 1019 258 0", "-96 50 1030 240 0", "-75 18 1018 270 0", "-54 57 1016 350 0",
+                      "-32 59 1019 300 0", "-12 56 1016 270 0", "9 39 1016 305 0", "30 50 1022 270 0", "51 57 1015 270 0",
+                      "69 58 1036 0 0", "47 26 1041 90 0", "28 56 1036 90 0", "6 38 1046 135 0", "-14 57 1038 90 0",
+                      "-35 56 1038 90 0", "-57 54 1037 20 0", "-78 59 1055 90 0", "-100 58 1037 50 0", "",
+              };
+              private static final int MAX = 100;
               static volatile String hudLevel = "", hudTime = "";
 
               @Override
@@ -169,6 +197,9 @@ jobs:
                       startTick = 0;
                       resetAt = 0;
                       pauseAuto = 100;
+                      pausedAt = -1;
+                      holdUntil = 0;
+                      level = 0;
                       running = true;
                       commands.clear();
                   });
@@ -184,7 +215,6 @@ jobs:
                   if (players.isEmpty()) return;
                   ServerPlayer player = players.get(0);
                   String world = "save." + server.getWorldData().getLevelName() + ".";
-                  if (get(world + "reset").isEmpty()) set(world + "reset", position(player));
 
                   if (notice != null) {
                       run(server, "tellraw @a {\"text\":\"" + notice + "\"}");
@@ -207,64 +237,42 @@ jobs:
                           if (part.length == 3) popup(server, part[0], part[1], part[2]);
                       }
                   }
-                  if (ticks % 5 == 0) autoLevel(player, world);
+                  if (ticks % 5 == 0) readLevel(server, player);
                   if (ticks % 2 == 0) {
-                      long t = ticks - startTick;
+                      long t = (pausedAt >= 0 ? pausedAt : ticks) - startTick;
                       long s = t / 20;
-                      hudLevel = "LVL " + current(world) + "/" + levels(world).size();
+                      hudLevel = "LVL " + level + "/" + MAX;
                       hudTime = String.format(Locale.ROOT, "%d:%02d.%d", s / 60, s % 60, (t % 20) / 2);
                   }
               }
 
-              // Mencatat level (maks 100) saat pemain berpijak di tempat baru, minimal 5 blok dari level lain
-              private void autoLevel(ServerPlayer player, String world) {
-                  if (!player.onGround() || player.isInLava() || player.isInWater() || resetAt > 0) return;
-                  List<String> list = levels(world);
-                  for (int i = 0; i < list.size(); i++) {
-                      double d = distance(player, list.get(i));
-                      if (d < 2) set(world + "current", String.valueOf(i + 1));
-                      if (d < 5) return;
+              // Level = skor "Level" milik map dikurangi 1; area finish = 100
+              private void readLevel(MinecraftServer server, ServerPlayer player) {
+                  if (ticks < holdUntil) return;
+                  double x = player.getX(), y = player.getY(), z = player.getZ();
+                  if (x >= -200 && x < -186 && y >= 52 && y < 62 && z >= 1037 && z < 1056) {
+                      level = MAX;
+                      return;
                   }
-                  if (get("auto").equals("off") || ticks < pauseAuto || list.size() >= 100) return;
-                  if (current(world) != list.size() || distance(player, get(world + "reset")) < 5) return;
-                  // Jangan catat kalau jatuh ke bawah level terakhir
-                  if (!list.isEmpty() && player.getY() < Double.parseDouble(list.get(list.size() - 1).split(" ")[1]) - 2) return;
-                  list.add(position(player));
-                  set(world + "levels", String.join(";", list));
-                  set(world + "current", String.valueOf(list.size()));
-              }
-
-              private static double distance(ServerPlayer p, String position) {
-                  String[] c = position.split(" ");
-                  double x = p.getX() - Double.parseDouble(c[0]);
-                  double y = p.getY() - Double.parseDouble(c[1]);
-                  double z = p.getZ() - Double.parseDouble(c[2]);
-                  return Math.sqrt(x * x + y * y + z * z);
+                  var board = server.getScoreboard();
+                  var objective = board.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+                  if (objective == null) return;
+                  var info = board.getPlayerScoreInfo(player, objective);
+                  level = info == null ? 0 : Math.max(0, Math.min(MAX - 1, info.value() - 1));
               }
 
               private void perform(MinecraftServer server, ServerPlayer player, String world, String id) {
                   // Setelah aksi, tunda auto level 3 detik supaya tidak mencatat tempat hasil lemparan
                   pauseAuto = ticks + 60;
-                  if (id.equals("hapussemua")) {
-                      set(world + "levels", "");
-                      set(world + "current", "0");
-                      title(server, "Semua level dihapus");
-                      return;
-                  }
-                  if (id.equals("simpanlevel")) {
-                      List<String> list = levels(world);
-                      list.add(position(player));
-                      set(world + "levels", String.join(";", list));
-                      set(world + "current", String.valueOf(list.size()));
-                      title(server, "Level " + list.size() + " disimpan");
-                      return;
-                  }
-                  if (id.equals("hapuslevel")) {
-                      List<String> list = levels(world);
-                      if (!list.isEmpty()) list.remove(list.size() - 1);
-                      set(world + "levels", String.join(";", list));
-                      set(world + "current", String.valueOf(Math.min(current(world), list.size())));
-                      title(server, "Sisa " + list.size() + " level");
+                  if (id.equals("timer")) {
+                      if (pausedAt < 0) {
+                          pausedAt = ticks;
+                          title(server, "Timer berhenti");
+                      } else {
+                          startTick += ticks - pausedAt;
+                          pausedAt = -1;
+                          title(server, "Timer lanjut");
+                      }
                       return;
                   }
                   String command = Actions.ALL[Actions.index(id)][2];
@@ -272,14 +280,14 @@ jobs:
                       run(server, "execute as @a at @s rotated ~ 0 run tp @s ^ ^0.6 ^-2.5");
                       run(server, "execute as @a at @s run playsound minecraft:entity.player.attack.knockback master @s");
                   } else if (command.startsWith("@level ")) {
-                      move(server, world, Integer.parseInt(command.substring(7)));
+                      move(server, Integer.parseInt(command.substring(7)));
                   } else if (command.equals("@reset")) {
                       if (resetAt == 0) resetAt = ticks + 61;
                   } else if (command.equals("@instan")) {
                       resetAt = 0;
                       reset(server, world);
                   } else if (command.equals("@savereset")) {
-                      set(world + "reset", position(player));
+                      set(world + "rp", position(player));
                       title(server, "Titik reset disimpan");
                   } else {
                       for (String part : command.split(";")) run(server, part.trim());
@@ -308,24 +316,22 @@ jobs:
                   return out.toString();
               }
 
-              private void move(MinecraftServer server, String world, int step) {
-                  List<String> list = levels(world);
-                  if (list.isEmpty()) {
-                      // Belum ada level tersimpan: 1 level = 5 blok
-                      run(server, "execute as @a at @s run tp @s ~ ~" + (step * 5) + " ~");
-                      if (step > 0) run(server, "effect give @a slow_falling 10");
-                      return;
-                  }
-                  int level = Math.max(0, Math.min(list.size(), current(world) + step));
-                  set(world + "current", String.valueOf(level));
-                  teleport(server, level == 0 ? get(world + "reset") : list.get(level - 1));
-                  title(server, "Level " + level);
+              private void move(MinecraftServer server, int step) {
+                  int target = Math.max(0, Math.min(MAX, level + step));
+                  // Nomor level map = angka HUD + 1
+                  if (target < MAX && SPAWN[target].isEmpty()) target += step > 0 ? 1 : -1;
+                  teleport(server, target >= MAX ? FINISH : SPAWN[target]);
+                  level = Math.min(MAX, target);
+                  holdUntil = ticks + 10;
+                  title(server, "Level " + level + "/" + MAX);
               }
 
               private void reset(MinecraftServer server, String world) {
-                  set(world + "current", "0");
                   startTick = ticks;
-                  teleport(server, get(world + "reset"));
+                  if (pausedAt >= 0) pausedAt = ticks;
+                  String point = get(world + "rp");
+                  teleport(server, point.isEmpty() ? SPAWN[0] : point);
+                  holdUntil = ticks + 10;
                   title(server, "RESET");
               }
 
@@ -340,22 +346,6 @@ jobs:
 
               private void title(MinecraftServer server, String text) {
                   run(server, "title @a title {\"text\":\"" + text + "\"}");
-              }
-
-              List<String> levels(String world) {
-                  List<String> list = new ArrayList<>();
-                  for (String item : get(world + "levels").split(";")) {
-                      if (!item.isEmpty()) list.add(item);
-                  }
-                  return list;
-              }
-
-              private int current(String world) {
-                  try {
-                      return Integer.parseInt(get(world + "current"));
-                  } catch (NumberFormatException e) {
-                      return 0;
-                  }
               }
 
               private void run(MinecraftServer server, String command) {
@@ -702,24 +692,14 @@ jobs:
               }
 
               private void levelTab(ParkourLive mod, int x, int w) {
-                  button(x, 166, w / 2 - 2, autoLabel(mod), b -> {
-                      mod.set("auto", mod.get("auto").equals("off") ? "on" : "off");
-                      b.setMessage(Component.literal(autoLabel(mod)));
-                  });
-                  button(x + w / 2, 166, w / 2 - 2, "Hapus Semua Level", b -> run(mod, "hapussemua"));
                   int half = w / 2;
-                  button(x, 28, half - 2, "Simpan Level di sini", b -> run(mod, "simpanlevel"));
-                  button(x + half, 28, half - 2, "Hapus Level Terakhir", b -> run(mod, "hapuslevel"));
                   String[] ids = {"savereset", "punch", "reset", "instan", "naik1", "turun1", "naik10", "turun10"};
                   for (int i = 0; i < ids.length; i++) {
                       String id = ids[i];
-                      button(x + (i % 2) * half, 56 + (i / 2) * 24, half - 2, Actions.ALL[Actions.index(id)][1],
+                      button(x + (i % 2) * half, 28 + (i / 2) * 24, half - 2, Actions.ALL[Actions.index(id)][1],
                               b -> run(mod, id));
                   }
-              }
-
-              private static String autoLabel(ParkourLive mod) {
-                  return "Auto Level: " + (mod.get("auto").equals("off") ? "MATI" : "NYALA");
+                  button(x, 124, w, "Stop / Lanjut Timer", b -> run(mod, "timer"));
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -752,7 +732,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "1.3.0",
+            "version": "1.5.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
