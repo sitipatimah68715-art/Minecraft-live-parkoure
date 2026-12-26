@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '1.2.0'
+          version = '1.3.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -157,6 +157,8 @@ jobs:
               private long ticks;
               private long startTick;
               private long resetAt;
+              private long pauseAuto;
+              static volatile String hudLevel = "", hudTime = "";
 
               @Override
               public void onInitialize() {
@@ -166,6 +168,7 @@ jobs:
                       ticks = 0;
                       startTick = 0;
                       resetAt = 0;
+                      pauseAuto = 100;
                       running = true;
                       commands.clear();
                   });
@@ -204,16 +207,50 @@ jobs:
                           if (part.length == 3) popup(server, part[0], part[1], part[2]);
                       }
                   }
+                  if (ticks % 5 == 0) autoLevel(player, world);
                   if (ticks % 2 == 0) {
                       long t = ticks - startTick;
                       long s = t / 20;
-                      run(server, String.format(Locale.ROOT,
-                              "title @a actionbar {\"text\":\"Lvl %d/%d  %d:%02d.%d\"}",
-                              current(world), levels(world).size(), s / 60, s % 60, (t % 20) / 2));
+                      hudLevel = "LVL " + current(world) + "/" + levels(world).size();
+                      hudTime = String.format(Locale.ROOT, "%d:%02d.%d", s / 60, s % 60, (t % 20) / 2);
                   }
               }
 
+              // Mencatat level (maks 100) saat pemain berpijak di tempat baru, minimal 5 blok dari level lain
+              private void autoLevel(ServerPlayer player, String world) {
+                  if (!player.onGround() || player.isInLava() || player.isInWater() || resetAt > 0) return;
+                  List<String> list = levels(world);
+                  for (int i = 0; i < list.size(); i++) {
+                      double d = distance(player, list.get(i));
+                      if (d < 2) set(world + "current", String.valueOf(i + 1));
+                      if (d < 5) return;
+                  }
+                  if (get("auto").equals("off") || ticks < pauseAuto || list.size() >= 100) return;
+                  if (current(world) != list.size() || distance(player, get(world + "reset")) < 5) return;
+                  // Jangan catat kalau jatuh ke bawah level terakhir
+                  if (!list.isEmpty() && player.getY() < Double.parseDouble(list.get(list.size() - 1).split(" ")[1]) - 2) return;
+                  list.add(position(player));
+                  set(world + "levels", String.join(";", list));
+                  set(world + "current", String.valueOf(list.size()));
+              }
+
+              private static double distance(ServerPlayer p, String position) {
+                  String[] c = position.split(" ");
+                  double x = p.getX() - Double.parseDouble(c[0]);
+                  double y = p.getY() - Double.parseDouble(c[1]);
+                  double z = p.getZ() - Double.parseDouble(c[2]);
+                  return Math.sqrt(x * x + y * y + z * z);
+              }
+
               private void perform(MinecraftServer server, ServerPlayer player, String world, String id) {
+                  // Setelah aksi, tunda auto level 3 detik supaya tidak mencatat tempat hasil lemparan
+                  pauseAuto = ticks + 60;
+                  if (id.equals("hapussemua")) {
+                      set(world + "levels", "");
+                      set(world + "current", "0");
+                      title(server, "Semua level dihapus");
+                      return;
+                  }
                   if (id.equals("simpanlevel")) {
                       List<String> list = levels(world);
                       list.add(position(player));
@@ -482,6 +519,10 @@ jobs:
           package com.parkourlive;
 
           import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+          import net.minecraft.resources.Identifier;
+          import net.minecraft.world.item.ItemStack;
+          import net.minecraft.world.item.Items;
           import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
           import net.fabricmc.fabric.api.client.screen.v1.Screens;
           import net.minecraft.client.Minecraft;
@@ -493,6 +534,23 @@ jobs:
           public class ParkourLiveClient implements ClientModInitializer {
               @Override
               public void onInitializeClient() {
+                  HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("parkourlive", "hud"), (graphics, delta) -> {
+                      Minecraft mc = Minecraft.getInstance();
+                      if (mc.level == null || ParkourLive.hudTime.isEmpty()) return;
+                      String level = ParkourLive.hudLevel;
+                      String time = ParkourLive.hudTime;
+                      // Lebar: ikon 18 + teks + jarak 10 + ikon 18 + teks, lalu diperbesar 2x
+                      int total = 18 + mc.font.width(level) + 10 + 18 + mc.font.width(time);
+                      int x = (graphics.guiWidth() / 2 - total) / 2;
+                      graphics.pose().pushMatrix();
+                      graphics.pose().scale(2f, 2f);
+                      graphics.item(new ItemStack(Items.NETHER_STAR), x, 2);
+                      graphics.text(mc.font, level, x + 18, 6, 0xFFFFD700);
+                      int right = x + 18 + mc.font.width(level) + 10;
+                      graphics.item(new ItemStack(Items.CLOCK), right, 2);
+                      graphics.text(mc.font, time, right + 18, 6, 0xFFFFFFFF);
+                      graphics.pose().popMatrix();
+                  });
                   ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                       if (screen instanceof PauseScreen) {
                           Screens.getWidgets(screen).add(Button.builder(Component.literal("Parkour Live"),
@@ -518,6 +576,12 @@ jobs:
               private static final int ROWS = 5;
               private static int tab;
               private static int page;
+              private static final String[] PRESETS = {"rose", "tiktok", "gg", "ice cream cone", "finger heart", "rosa",
+                      "perfume", "doughnut", "paper crane", "little crown", "cap", "hat and mustache", "love you",
+                      "confetti", "hand heart", "sunglasses", "corgi", "money gun", "swan", "galaxy", "whale diving",
+                      "lion", "tiktok universe", "*"};
+              // null = tidak memilih, "" = tambah gift baru, selain itu = gift yang diganti
+              private String picking;
 
               private final Screen parent;
               private EditBox username;
@@ -547,11 +611,13 @@ jobs:
                       int n = i;
                       button(x + i * (w / 3), 4, w / 3 - 2, tabs[i], b -> {
                           tab = n;
+                          picking = null;
                           rebuildWidgets();
                       }).active = tab != i;
                   }
                   status = null;
                   if (tab == 0) connectionTab(mod, x, w);
+                  else if (tab == 1 && picking != null) picker(mod, x, w);
                   else if (tab == 1) giftTab(mod, x, w);
                   else levelTab(mod, x, w);
                   button(x, 190, w, "Selesai", b -> onClose());
@@ -578,7 +644,11 @@ jobs:
                   button(x + w - 80, 28, 80, "+ Tambah", b -> {
                       String typedName = giftName.getValue().trim().toLowerCase(java.util.Locale.ROOT);
                       String name = typedName.equals("mawar") ? "rose" : typedName;
-                      if (name.isEmpty()) return;
+                      if (name.isEmpty()) {
+                          picking = "";
+                          rebuildWidgets();
+                          return;
+                      }
                       mod.set("gift." + name, "punch");
                       giftName.setValue("");
                       page = mod.gifts().indexOf(name) / ROWS;
@@ -593,7 +663,10 @@ jobs:
                       String key = "gift." + gift;
                       int y = 52 + i * 22;
                       int action = w - 20 - 90 - 20 - 20 - 32 - 20;
-                      button(x, y, 108, gift, b -> { }).active = false;
+                      button(x, y, 108, gift, b -> {
+                          picking = gift;
+                          rebuildWidgets();
+                      });
                       button(x + 110, y, 20, "<", b -> change(mod, key, -1));
                       button(x + 130, y, action, Actions.ALL[Actions.index(mod.get(key))][1], b -> change(mod, key, 1));
                       button(x + 130 + action, y, 20, ">", b -> change(mod, key, 1));
@@ -614,7 +687,26 @@ jobs:
                   });
               }
 
+              private void picker(ParkourLive mod, int x, int w) {
+                  for (int i = 0; i < PRESETS.length; i++) {
+                      String name = PRESETS[i];
+                      button(x + (i % 3) * (w / 3), 28 + (i / 3) * 20, w / 3 - 2, name, b -> {
+                          String effect = picking.isEmpty() ? "punch" : mod.get("gift." + picking);
+                          if (!picking.isEmpty()) mod.removeGift(picking);
+                          mod.set("gift." + name, effect);
+                          picking = null;
+                          page = mod.gifts().indexOf(name) / ROWS;
+                          rebuildWidgets();
+                      });
+                  }
+              }
+
               private void levelTab(ParkourLive mod, int x, int w) {
+                  button(x, 166, w / 2 - 2, autoLabel(mod), b -> {
+                      mod.set("auto", mod.get("auto").equals("off") ? "on" : "off");
+                      b.setMessage(Component.literal(autoLabel(mod)));
+                  });
+                  button(x + w / 2, 166, w / 2 - 2, "Hapus Semua Level", b -> run(mod, "hapussemua"));
                   int half = w / 2;
                   button(x, 28, half - 2, "Simpan Level di sini", b -> run(mod, "simpanlevel"));
                   button(x + half, 28, half - 2, "Hapus Level Terakhir", b -> run(mod, "hapuslevel"));
@@ -624,6 +716,10 @@ jobs:
                       button(x + (i % 2) * half, 56 + (i / 2) * 24, half - 2, Actions.ALL[Actions.index(id)][1],
                               b -> run(mod, id));
                   }
+              }
+
+              private static String autoLabel(ParkourLive mod) {
+                  return "Auto Level: " + (mod.get("auto").equals("off") ? "MATI" : "NYALA");
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -656,7 +752,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "1.2.0",
+            "version": "1.3.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
