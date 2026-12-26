@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '2.6.0'
+          version = '2.7.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -177,6 +177,7 @@ jobs:
               static volatile int shield;
               private static final int MAX_SHIELD = 10;
               // Geseran posisi HUD: 0 level, 1 timer, 2 shield, 3 punch
+              static volatile int style; // 0 = Simpel, 1 = Pixel
               static final int[] hudX = new int[4], hudY = new int[4];
               // nama gift (huruf kecil) -> alamat foto gift dari TikTok
               static final java.util.Map<String, String> giftUrls = new java.util.concurrent.ConcurrentHashMap<>();
@@ -601,6 +602,7 @@ jobs:
                           }
                           // Alamat foto gift dari sambungan sebelumnya
                       shield = number("shield");
+                      style = number("style");
                       for (int i = 0; i < 4; i++) {
                           hudX[i] = number("hud.x" + i);
                           hudY[i] = number("hud.y" + i);
@@ -810,33 +812,19 @@ jobs:
                       // Lebar: ikon 18 + teks + jarak 10 + ikon 18 + teks, lalu diperbesar 2x
                       int total = 18 + mc.font.width(level) + 10 + 18 + mc.font.width(time);
                       int x = (graphics.guiWidth() / 2 - total) / 2;
-                      // Panel level dengan bar kemajuan
-                      String title = level.replace("LVL", "LEVEL");
                       int number = Integer.parseInt(level.substring(4, level.indexOf('/')).trim());
-                      int boxWidth = mc.font.width(title) * 2 + 16;
-                      int levelX = (graphics.guiWidth() - boxWidth) / 2 + ParkourLive.hudX[0];
-                      int levelY = 4 + ParkourLive.hudY[0];
                       if (number != shownLevel) {
                           shownLevel = number;
                           levelChangedAt = System.currentTimeMillis();
                       }
                       // Bingkai berkedip putih saat level berubah
                       long flash = System.currentTimeMillis() - levelChangedAt;
-                      panel(graphics, levelX, levelY, boxWidth, 30, flash < 900 && flash / 150 % 2 == 0 ? 0xFFFFFFFF : 0xFFFFC020);
-                      graphics.pose().pushMatrix();
-                      graphics.pose().translate(levelX + 8, levelY + 4);
-                      graphics.pose().scale(2f, 2f);
-                      graphics.text(mc.font, title, 0, 0, 0xFFFFFFFF);
-                      graphics.pose().popMatrix();
-                      graphics.fill(levelX + 8, levelY + 23, levelX + boxWidth - 8, levelY + 27, 0xFF404040);
-                      graphics.fill(levelX + 8, levelY + 23, levelX + 8 + (boxWidth - 16) * number / 100, levelY + 27, 0xFFFFC020);
-                      // Panel timer di sebelah kanan level
-                      int timerWidth = mc.font.width(time) + 30;
-                      int timerX = (graphics.guiWidth() + boxWidth) / 2 + 4 + ParkourLive.hudX[1];
-                      int timerY = 4 + ParkourLive.hudY[1];
-                      panel(graphics, timerX, timerY, timerWidth, 20, 0xFF55FFFF);
-                      graphics.item(stack(Items.CLOCK), timerX + 3, timerY + 2);
-                      graphics.text(mc.font, time, timerX + 23, timerY + 6, 0xFFFFFFFF);
+                      int gold = flash < 900 && flash / 150 % 2 == 0 ? 0xFFFFFFFF : 0xFFFFC020;
+                      if (ParkourLive.style == 1) {
+                          pixelTop(graphics, mc, number, time, gold);
+                      } else {
+                          simpleTop(graphics, mc, number, time, gold);
+                      }
                       drawShield(graphics, mc);
                       drawPunch(graphics, mc);
                       drawReset(graphics, mc);
@@ -900,31 +888,100 @@ jobs:
                   g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
               }
 
-              private static void drawShield(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
-                  String text = "SHIELD : " + ParkourLive.shield + (ParkourLive.shield >= 10 ? " MAX" : "");
-                  int w = 112;
-                  int x = (g.guiWidth() - w) / 2 + ParkourLive.hudX[2];
-                  int y = 61 + ParkourLive.hudY[2];
-                  panel(g, x, y, w, 18, 0xFF55FFFF);
-                  g.item(stack(Items.SHIELD), x + 2, y + 1);
-                  g.text(mc.font, text, x + 20, y + 5, 0xFF55FFFF);
+              // Gaya Simpel: "LEVEL 89/100" dengan garis emas, timer kecil di kanan
+              private static void simpleTop(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc, int number, String time, int gold) {
+                  String title = "LEVEL " + number + "/100";
+                  int w = mc.font.width(title) * 2 + 12;
+                  int x = (g.guiWidth() - w) / 2 + ParkourLive.hudX[0];
+                  int y = 4 + ParkourLive.hudY[0];
+                  g.fill(x, y, x + w, y + 28, 0x90000000);
+                  scaled(g, mc, title, x + 6, y + 4, 0xFFFFFFFF);
+                  g.fill(x + 6, y + 22, x + w - 6, y + 25, 0xFF404040);
+                  g.fill(x + 6, y + 22, x + 6 + (w - 12) * number / 100, y + 25, gold);
+                  int tw = mc.font.width(time) + 12;
+                  int tx = (g.guiWidth() + w) / 2 + 4 + ParkourLive.hudX[1];
+                  int ty = 4 + ParkourLive.hudY[1];
+                  g.fill(tx, ty, tx + tw, ty + 16, 0x90000000);
+                  g.text(mc.font, time, tx + 6, ty + 4, 0xFFFFFFFF);
               }
 
+              // Gaya Pixel: kotak LEVEL berbingkai emas, bar 10 ruas, dan kotak TIME ungu di kiri
+              private static void pixelTop(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc, int number, String time, int gold) {
+                  int w = 154;
+                  int x = (g.guiWidth() - w) / 2 + ParkourLive.hudX[0];
+                  int y = 4 + ParkourLive.hudY[0];
+                  panel(g, x, y, w, 42, gold);
+                  panel(g, x + 2, y + 2, w - 4, 38, 0xFF806010);
+                  int labelWidth = mc.font.width("LEVEL");
+                  int left = x + (w - labelWidth) / 2;
+                  g.text(mc.font, "LEVEL", left, y + 5, gold);
+                  g.fill(x + 12, y + 8, left - 5, y + 9, 0xFF806010);
+                  g.fill(left + labelWidth + 5, y + 8, x + w - 12, y + 9, 0xFF806010);
+                  String big = String.valueOf(number);
+                  int total = mc.font.width(big) * 2 + 4 + mc.font.width("/ 100");
+                  int start = x + (w - total) / 2;
+                  scaled(g, mc, big, start, y + 15, 0xFFFFD84A);
+                  g.text(mc.font, "/ 100", start + mc.font.width(big) * 2 + 4, y + 22, 0xFFA0A0A8);
+                  for (int i = 0; i < 10; i++) {
+                      int sx = x + 8 + i * 14;
+                      g.fill(sx, y + 34, sx + 12, y + 37, number >= (i + 1) * 10 ? 0xFFFFC020 : 0xFF3A3A44);
+                  }
+                  String label = "TIME " + time;
+                  int tw = mc.font.width(label) + 14;
+                  int tx = x - tw - 8 + ParkourLive.hudX[1] - ParkourLive.hudX[0];
+                  int ty = 4 + ParkourLive.hudY[1];
+                  panel(g, tx, ty, tw, 18, 0xFF9C6CFF);
+                  g.text(mc.font, "TIME", tx + 7, ty + 5, 0xFFB794FF);
+                  g.text(mc.font, time, tx + 7 + mc.font.width("TIME "), ty + 5, 0xFFFFFFFF);
+              }
+
+              private static void scaled(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc, String text, int x, int y, int color) {
+                  g.pose().pushMatrix();
+                  g.pose().translate(x, y);
+                  g.pose().scale(2f, 2f);
+                  g.text(mc.font, text, 0, 0, color);
+                  g.pose().popMatrix();
+              }
+
+              // Lencana di bawah level: berbingkai pada gaya Pixel, polos pada gaya Simpel
+              private static void badge(net.minecraft.client.gui.GuiGraphicsExtractor g, int x, int y, int w, int border) {
+                  if (ParkourLive.style == 1) {
+                      panel(g, x, y, w, 16, border);
+                  } else {
+                      g.fill(x, y, x + w, y + 16, 0x90000000);
+                  }
+              }
+
+              private static void drawShield(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  String text = "SHIELD " + ParkourLive.shield + (ParkourLive.shield >= 10 ? " MAX" : "");
+                  int w = mc.font.width(text) + 28;
+                  int x = (g.guiWidth() - w) / 2 + ParkourLive.hudX[2];
+                  int y = (ParkourLive.style == 1 ? 68 : 56) + ParkourLive.hudY[2];
+                  badge(g, x, y, w, 0xFF55FFFF);
+                  g.item(stack(Items.SHIELD), x + 3, y);
+                  g.text(mc.font, text, x + 22, y + 4, 0xFF55FFFF);
+              }
               // Lencana PUNCH ON/OFF, nama pengirim, dan sarung tinju merah saat memukul
               private static void drawPunch(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
                   int width = g.guiWidth(), height = g.guiHeight();
                   long now = System.currentTimeMillis();
                   ItemStack icon = stack(Items.REDSTONE);
 
+                  boolean pixel = ParkourLive.style == 1;
                   String state = ParkourLive.punchOn ? "ON" : "OFF";
-                  int w = 112;
+                  String name0 = pixel ? "PUNCH - " : "PUNCH ";
+                  int color = ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555;
+                  int w = mc.font.width(name0 + state) + 28;
                   int x = (width - w) / 2 + ParkourLive.hudX[3];
-                  int badgeY = 40 + ParkourLive.hudY[3];
-                  panel(g, x, badgeY, w, 18, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
-                  g.item(icon, x + 2, badgeY + 1);
-                  g.text(mc.font, "PUNCH ", x + 20, badgeY + 5, 0xFFFFFFFF);
-                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), badgeY + 5, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
-
+                  int badgeY = (pixel ? 49 : 36) + ParkourLive.hudY[3];
+                  badge(g, x, badgeY, w, color);
+                  if (pixel) {
+                      g.text(mc.font, ">>", x + 6, badgeY + 4, 0xFFFFD84A);
+                  } else {
+                      g.item(icon, x + 3, badgeY);
+                  }
+                  g.text(mc.font, name0, x + 22, badgeY + 4, 0xFFFFFFFF);
+                  g.text(mc.font, state, x + 22 + mc.font.width(name0), badgeY + 4, color);
                   long age = now - ParkourLive.punchAt;
                   if (age < 450) {
                       // Maju dari bawah lalu mundur
@@ -1049,7 +1106,16 @@ jobs:
                       ParkourLive.hudY[selected] = 0;
                       move(0, 0);
                   });
+                  button(cx - 75, y + 148, 150, styleName(), b -> {
+                      ParkourLive.style = 1 - ParkourLive.style;
+                      ParkourLive.instance.set("style", String.valueOf(ParkourLive.style));
+                      b.setMessage(Component.literal(styleName()));
+                  });
                   button(cx - 75, y + 124, 150, "Selesai", b -> onClose());
+              }
+
+              private static String styleName() {
+                  return "Gaya UI: " + (ParkourLive.style == 1 ? "Pixel" : "Simpel");
               }
 
               private void move(int dx, int dy) {
@@ -1227,7 +1293,7 @@ jobs:
                   button(x, 124, half - 2, "Stop/Lanjut Timer", b -> run(mod, "timer"));
                   button(x + half, 124, half - 2, "§6Set Finish di sini", b -> run(mod, "setfinish"));
                   button(x, 148, w, "Punch: " + (ParkourLive.punchOn ? "ON" : "OFF"), b -> run(mod, "togglepunch"));
-                  button(x, 170, w, "Atur Posisi HUD", b -> Minecraft.getInstance().gui.setScreen(new HudScreen(this)));
+                  button(x, 170, w, "Gaya & Posisi HUD", b -> Minecraft.getInstance().gui.setScreen(new HudScreen(this)));
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -1313,7 +1379,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "2.6.0",
+            "version": "2.7.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
