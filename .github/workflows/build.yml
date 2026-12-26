@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '1.5.0'
+          version = '2.0.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -75,11 +75,14 @@ jobs:
           final class Actions {
               static final String[][] ALL = {
                       {"punch", "Punch", "@punch"},
+                      {"punchon", "Punch ON", "@punchon"},
+                      {"punchoff", "Punch OFF", "@punchoff"},
                       {"naik1", "Naik 1 Lvl", "@level 1"},
                       {"turun1", "Turun 1 Lvl", "@level -1"},
                       {"naik10", "Naik 10 Lvl", "@level 10"},
                       {"turun10", "Turun 10 Lvl", "@level -10"},
-                      {"reset", "Reset (3 dtk)", "@reset"},
+                      {"reset", "Reset (60 dtk)", "@reset"},
+                      {"saveme", "Save Me", "@saveme"},
                       {"instan", "Reset Instan", "@instan"},
                       {"savereset", "Save Reset", "@savereset"},
                       {"terbang", "Terbang", "effect give @a levitation 5 3; effect give @a slow_falling 12"},
@@ -93,11 +96,14 @@ jobs:
               static String icon(String id) {
                   return switch (id) {
                       case "punch" -> "diamond_sword";
+                      case "punchon" -> "redstone";
+                      case "punchoff" -> "barrier";
                       case "naik1" -> "emerald";
                       case "turun1" -> "redstone";
                       case "naik10" -> "nether_star";
                       case "turun10" -> "gunpowder";
                       case "reset" -> "clock_00";
+                      case "saveme" -> "totem_of_undying";
                       case "instan" -> "ender_pearl";
                       case "savereset" -> "paper";
                       case "terbang" -> "feather";
@@ -160,8 +166,20 @@ jobs:
               private long pauseAuto;
               private long pausedAt = -1;
               private long holdUntil;
+              static volatile boolean punchOn = true;
+              static volatile long punchAt, popupAt;
+              static volatile String popupName = "", popupText = "";
+              private int punchHits;
+              static volatile String popupAction = "punch";
+              static volatile String popupGift = "", resetBy = "", resetGift = "", saveGift = "";
+              static volatile int resetSeconds;
+              // nama gift (huruf kecil) -> alamat foto gift dari TikTok
+              static final java.util.Map<String, String> giftUrls = new java.util.concurrent.ConcurrentHashMap<>();
+              private String streakKey = "";
+              private int streak = 1;
+              private long streakTick;
+              private boolean won;
               private int level;
-              private static final String FINISH = "-193 52 1047 90 0";
               // Titik spawn level 1-100 dari datapack map; "" = bagian lanjutan level sebelumnya
               private static final String[] SPAWN = {
                       "-137 52 853 270 0", "-117 52 855 235 0", "-95 57 864 235 0", "-74 54 864 245 0", "-53 52 856 270 0",
@@ -200,6 +218,11 @@ jobs:
                       pausedAt = -1;
                       holdUntil = 0;
                       level = 0;
+                      punchHits = 0;
+                      streakKey = "";
+                      streak = 1;
+                      won = false;
+                      resetSeconds = 0;
                       running = true;
                       commands.clear();
                   });
@@ -224,8 +247,6 @@ jobs:
                       if (ticks >= resetAt) {
                           resetAt = 0;
                           reset(server, world);
-                      } else if ((resetAt - ticks) % 20 == 0) {
-                          title(server, "Reset " + (resetAt - ticks) / 20);
                       }
                   }
                   // Satu aksi tiap 4 tick supaya gift beruntun tidak bikin lag
@@ -233,11 +254,39 @@ jobs:
                       String next = commands.poll();
                       if (next != null) {
                           String[] part = next.split("\n");
-                          perform(server, player, world, part[0]);
-                          if (part.length == 3) popup(server, part[0], part[1], part[2]);
+                          int count = part.length == 4 ? Integer.parseInt(part[3]) : 1;
+                          String sender = part.length >= 3 ? part[2] : "";
+                          boolean punch = part[0].equals("punch");
+                          popupGift = part.length >= 3 ? part[1] : "";
+                          streak = 1;
+                          if (part.length < 3) {
+                              popupName = "";
+                              popupAt = 0;
+                          } else if (!punch || punchOn) {
+                              combo(part[0], sender, count);
+                          }
+                          if (punch) {
+                              if (punchOn) punch(count);
+                          } else {
+                              perform(server, player, world, part[0]);
+                          }
+                          if (part.length == 3 && !punch && !part[0].equals("reset") && !part[0].equals("saveme")) popup(server, part[0], part[1], part[2]);
                       }
                   }
                   if (ticks % 5 == 0) readLevel(server, player);
+                  punchOn = !get("punch").equals("off");
+                  resetSeconds = resetAt > 0 ? (int) ((resetAt - ticks + 19) / 20) : 0;
+                  if (ticks % 20 == 0) {
+                      saveGift = "";
+                      for (String gift : gifts()) {
+                          if (get("gift." + gift).equals("saveme")) saveGift = gift;
+                      }
+                  }
+                  if (ticks % 4 == 0 && punchHits > 0) {
+                      punchHits--;
+                      hit(server);
+                  }
+                  if (ticks % 5 == 0) finish(server, player);
                   if (ticks % 2 == 0) {
                       long t = (pausedAt >= 0 ? pausedAt : ticks) - startTick;
                       long s = t / 20;
@@ -246,7 +295,7 @@ jobs:
                   }
               }
 
-              // Level = skor "Level" milik map dikurangi 1; area finish = 100
+              // Level = skor "Level" milik map (0 kalau masih di lobby)
               private void readLevel(MinecraftServer server, ServerPlayer player) {
                   if (ticks < holdUntil) return;
                   double x = player.getX(), y = player.getY(), z = player.getZ();
@@ -258,12 +307,69 @@ jobs:
                   var objective = board.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
                   if (objective == null) return;
                   var info = board.getPlayerScoreInfo(player, objective);
-                  level = info == null ? 0 : Math.max(0, Math.min(MAX - 1, info.value() - 1));
+                  level = info == null ? 0 : Math.max(0, Math.min(MAX, info.value()));
+              }
+
+              // Gift sama dari orang sama dalam 5 detik dihitung beruntun: II, III, dst.
+              private void combo(String action, String sender, int count) {
+                  String key = action + " " + sender;
+                  streak = !sender.isEmpty() && key.equals(streakKey) && ticks - streakTick < 100 ? streak + count : count;
+                  streakKey = key;
+                  streakTick = ticks;
+                  popupAction = action;
+                  popupName = sender;
+                  String label = Actions.ALL[Actions.index(action)][1].toUpperCase(Locale.ROOT);
+                  popupText = label + (streak > 10 ? " x" + streak : streak > 1 ? " " + roman(streak) : "");
+                  popupAt = System.currentTimeMillis();
+              }
+
+              private void punch(int count) {
+                  punchHits = Math.min(100, punchHits + count);
+              }
+
+              private void hit(MinecraftServer server) {
+                  punchAt = System.currentTimeMillis();
+                  run(server, "execute as @a at @s rotated ~ 0 run tp @s ^ ^0.6 ^-2.5");
+                  run(server, "execute at @a run particle minecraft:firework ~ ~1 ~ 0.8 0.8 0.8 0.08 30 force");
+                  run(server, "execute as @a at @s run playsound minecraft:entity.player.attack.knockback master @s");
+              }
+
+              private static String roman(int n) {
+                  String[] ones = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"};
+                  return "X".repeat(n / 10) + ones[n % 10];
+              }
+
+              // Titik menang: tulisan FINISH, lingkaran emas, timer berhenti saat diinjak
+              private void finish(MinecraftServer server, ServerPlayer player) {
+                  double dx = player.getX() + 192.5, dy = player.getY() - 52, dz = player.getZ() - 1047.5;
+                  if (dx * dx + dz * dz > 6400) return;
+                  run(server, "execute unless entity @e[type=minecraft:text_display,tag=pl_finish] run summon minecraft:text_display -192.5 55 1047.5 "
+                          + "{Tags:[\"pl_finish\"],billboard:\"center\",text:{text:\"FINISH\",color:\"gold\",bold:true},"
+                          + "transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}");
+                  for (int i = 0; i < 16; i++) {
+                      double a = Math.PI * i / 8;
+                      run(server, String.format(Locale.ROOT, "particle minecraft:wax_on %.2f 52.2 %.2f 0 0 0 0 1 force",
+                              -192.5 + 1.3 * Math.cos(a), 1047.5 + 1.3 * Math.sin(a)));
+                  }
+                  run(server, "particle minecraft:end_rod -192.5 53.5 1047.5 0.4 1.2 0.4 0.01 6 force");
+                  if (!won && dx * dx + dz * dz < 4 && Math.abs(dy) < 3) {
+                      won = true;
+                      if (pausedAt < 0) pausedAt = ticks;
+                      title(server, "FINISH!");
+                      run(server, "execute at @a run particle minecraft:totem_of_undying ~ ~1 ~ 1 1 1 0.5 100 force");
+                      run(server, "execute as @a at @s run playsound minecraft:ui.toast.challenge_complete master @s");
+                  }
               }
 
               private void perform(MinecraftServer server, ServerPlayer player, String world, String id) {
                   // Setelah aksi, tunda auto level 3 detik supaya tidak mencatat tempat hasil lemparan
                   pauseAuto = ticks + 60;
+                  if (id.equals("togglepunch")) {
+                      set("punch", punchOn ? "off" : "on");
+                      punchOn = !punchOn;
+                      punchHits = 0;
+                      return;
+                  }
                   if (id.equals("timer")) {
                       if (pausedAt < 0) {
                           pausedAt = ticks;
@@ -277,12 +383,29 @@ jobs:
                   }
                   String command = Actions.ALL[Actions.index(id)][2];
                   if (command.equals("@punch")) {
-                      run(server, "execute as @a at @s rotated ~ 0 run tp @s ^ ^0.6 ^-2.5");
-                      run(server, "execute as @a at @s run playsound minecraft:entity.player.attack.knockback master @s");
+                      if (punchOn) {
+                          combo("punch", "", 1);
+                          punch(1);
+                      }
+                  } else if (command.equals("@punchon") || command.equals("@punchoff")) {
+                      punchOn = command.equals("@punchon");
+                      set("punch", punchOn ? "on" : "off");
+                      if (!punchOn) punchHits = 0;
                   } else if (command.startsWith("@level ")) {
                       move(server, Integer.parseInt(command.substring(7)));
                   } else if (command.equals("@reset")) {
-                      if (resetAt == 0) resetAt = ticks + 61;
+                      if (resetAt == 0) {
+                          resetAt = ticks + 1200;
+                          resetBy = popupName;
+                          resetGift = popupGift;
+                          run(server, "execute as @a at @s run playsound minecraft:block.bell.use master @s");
+                      }
+                  } else if (command.equals("@saveme")) {
+                      if (resetAt > 0) {
+                          resetAt = 0;
+                          title(server, "SELAMAT! Reset batal");
+                          run(server, "execute as @a at @s run playsound minecraft:item.totem.use master @s");
+                      }
                   } else if (command.equals("@instan")) {
                       resetAt = 0;
                       reset(server, world);
@@ -290,8 +413,17 @@ jobs:
                       set(world + "rp", position(player));
                       title(server, "Titik reset disimpan");
                   } else {
-                      for (String part : command.split(";")) run(server, part.trim());
+                      for (String part : command.split(";")) run(server, longer(part.trim()));
                   }
+              }
+
+              // "effect give @a nama detik level": detik dikali jumlah beruntun (maks 5 menit)
+              private String longer(String command) {
+                  String[] w = command.split(" ");
+                  if (streak > 1 && w.length > 4 && w[0].equals("effect")) {
+                      w[4] = String.valueOf(Math.min(300, Integer.parseInt(w[4]) * streak));
+                  }
+                  return String.join(" ", w);
               }
 
               // Tengah layar: ikon, nama gift, dan nama pengirim berwarna
@@ -317,21 +449,33 @@ jobs:
               }
 
               private void move(MinecraftServer server, int step) {
-                  int target = Math.max(0, Math.min(MAX, level + step));
-                  // Nomor level map = angka HUD + 1
-                  if (target < MAX && SPAWN[target].isEmpty()) target += step > 0 ? 1 : -1;
-                  teleport(server, target >= MAX ? FINISH : SPAWN[target]);
-                  level = Math.min(MAX, target);
+                  // Paling tinggi awal bagian 99-100, supaya level 100 tetap dimainkan sebelum naik kuda
+                  int target = Math.max(1, Math.min(MAX - 1, level + step));
+                  if (SPAWN[target - 1].isEmpty()) target += step > 0 ? 1 : -1;
+                  goTo(server, target);
+                  title(server, "Level " + target + "/" + MAX);
+              }
+
+              // Skor map diisi langsung, karena beberapa titik spawn ada di luar area level
+              private void goTo(MinecraftServer server, int target) {
+                  run(server, "scoreboard players set @a level " + target);
+                  teleport(server, SPAWN[target - 1]);
+                  level = target;
                   holdUntil = ticks + 10;
-                  title(server, "Level " + level + "/" + MAX);
               }
 
               private void reset(MinecraftServer server, String world) {
                   startTick = ticks;
+                  if (won) pausedAt = -1;
+                  won = false;
                   if (pausedAt >= 0) pausedAt = ticks;
                   String point = get(world + "rp");
-                  teleport(server, point.isEmpty() ? SPAWN[0] : point);
-                  holdUntil = ticks + 10;
+                  if (point.isEmpty()) {
+                      goTo(server, 1);
+                  } else {
+                      teleport(server, point);
+                      holdUntil = ticks + 10;
+                  }
                   title(server, "RESET");
               }
 
@@ -393,7 +537,12 @@ jobs:
                       try {
                           LiveClient live = TikTokLive.newClient(user)
                                   .onGift((c, event) -> {
-                                      if (mine == generation) addGift(event.getGift().getName(), event.getCombo(),
+                                      if (mine != generation) return;
+                                      var picture = event.getGift().getPicture();
+                                      if (picture != null && picture.getLink() != null) {
+                                          giftUrls.put(clean(event.getGift().getName()).toLowerCase(Locale.ROOT), picture.getLink());
+                                      }
+                                      addGift(event.getGift().getName(), event.getCombo(),
                                               event.getUser().getProfileName());
                                   })
                                   .onDisconnected((c, event) -> {
@@ -495,8 +644,12 @@ jobs:
                   String action = config.getProperty("gift." + key,
                           config.getProperty("gift.*"));
                   if (action == null) return;
-                  int count = Math.max(1, Math.min(combo, 20));
-                  for (int i = 0; i < count && commands.size() < 200; i++) commands.add(action + "\n" + clean(name) + "\n" + clean(sender));
+                  int count = Math.max(1, Math.min(combo, 100));
+                  if (action.equals("punch")) {
+                      if (commands.size() < 500) commands.add("punch\n" + clean(name) + "\n" + clean(sender) + "\n" + count);
+                      return;
+                  }
+                  for (int i = 0; i < count && commands.size() < 500; i++) commands.add(action + "\n" + clean(name) + "\n" + clean(sender));
               }
 
               private static String clean(String text) {
@@ -527,6 +680,9 @@ jobs:
                   HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("parkourlive", "hud"), (graphics, delta) -> {
                       Minecraft mc = Minecraft.getInstance();
                       if (mc.level == null || ParkourLive.hudTime.isEmpty()) return;
+                      String credit = "mod by Zyanxiters";
+                      graphics.text(mc.font, credit, (graphics.guiWidth() - mc.font.width(credit)) / 2,
+                              graphics.guiHeight() - 52, 0xFF55FFFF);
                       String level = ParkourLive.hudLevel;
                       String time = ParkourLive.hudTime;
                       // Lebar: ikon 18 + teks + jarak 10 + ikon 18 + teks, lalu diperbesar 2x
@@ -540,6 +696,8 @@ jobs:
                       graphics.item(new ItemStack(Items.CLOCK), right, 2);
                       graphics.text(mc.font, time, right + 18, 6, 0xFFFFFFFF);
                       graphics.pose().popMatrix();
+                      drawPunch(graphics, mc);
+                      drawReset(graphics, mc);
                   });
                   ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                       if (screen instanceof PauseScreen) {
@@ -548,6 +706,138 @@ jobs:
                                   .bounds(4, 4, 90, 20).build());
                       }
                   });
+              }
+
+              // Layar hitung mundur reset: foto gift, pengirim, angka, dan SAVE ME
+              private static void drawReset(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  int seconds = ParkourLive.resetSeconds;
+                  if (seconds <= 0) return;
+                  int cx = g.guiWidth() / 2, top = g.guiHeight() / 2 - 70;
+                  if (!GiftImages.draw(g, ParkourLive.resetGift, cx - 16, top, 32)) {
+                      g.item(new ItemStack(Items.CLOCK), cx - 8, top + 8);
+                  }
+                  big(g, mc, "RESET PARKOUR!", cx, top + 36, 0xFFFF3030);
+                  if (!ParkourLive.resetBy.isEmpty()) {
+                      String by = "By " + ParkourLive.resetBy;
+                      g.text(mc.font, by, cx - mc.font.width(by) / 2, top + 56, 0xFFFFFF55);
+                  }
+                  big(g, mc, String.valueOf(seconds), cx, top + 70, 0xFFFFFFFF);
+                  int half = mc.font.width("SAVE ME") / 2 + 22;
+                  g.fill(cx - half, top + 92, cx + half, top + 110, 0xB0000000);
+                  g.text(mc.font, "SAVE ME", cx - mc.font.width("SAVE ME") / 2, top + 97, 0xFF55FFFF);
+                  for (int x : new int[] {cx - half + 2, cx + half - 18}) {
+                      if (!GiftImages.draw(g, ParkourLive.saveGift, x, top + 93, 16)) {
+                          g.item(new ItemStack(Items.TOTEM_OF_UNDYING), x, top + 93);
+                      }
+                  }
+              }
+
+              private static void big(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc, String text, int cx, int y, int color) {
+                  g.pose().pushMatrix();
+                  g.pose().translate(cx, y);
+                  g.pose().scale(2f, 2f);
+                  g.text(mc.font, text, -mc.font.width(text) / 2, 0, color);
+                  g.pose().popMatrix();
+              }
+
+              // Lencana PUNCH ON/OFF, nama pengirim, dan sarung tinju merah saat memukul
+              private static void drawPunch(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  int width = g.guiWidth(), height = g.guiHeight();
+                  long now = System.currentTimeMillis();
+                  ItemStack icon = new ItemStack(Items.REDSTONE);
+
+                  String state = ParkourLive.punchOn ? "ON" : "OFF";
+                  int w = 18 + mc.font.width("PUNCH " + state) + 8;
+                  int x = (width - w) / 2;
+                  g.fill(x, 40, x + w, 58, 0x90000000);
+                  g.item(icon, x + 2, 41);
+                  g.text(mc.font, "PUNCH ", x + 20, 45, 0xFFFFFFFF);
+                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), 45, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
+
+                  long age = now - ParkourLive.punchAt;
+                  if (age < 450) {
+                      // Maju dari bawah lalu mundur
+                      float p = (float) Math.sin(Math.PI * age / 450.0);
+                      int u = Math.max(4, height / 40);
+                      int cx = width / 2 - 6 * u, top = height - (int) (p * 16 * u);
+                      g.fill(cx + 2 * u, top, cx + 10 * u, top + u, 0xFFFF4040);
+                      g.fill(cx + u, top + u, cx + 11 * u, top + 8 * u, 0xFFE01818);
+                      g.fill(cx - u, top + 4 * u, cx + u, top + 8 * u, 0xFFC01010);
+                      g.fill(cx + 2 * u, top + 2 * u, cx + 5 * u, top + 3 * u, 0xFFFF8080);
+                      g.fill(cx + 2 * u, top + 8 * u, cx + 10 * u, top + 10 * u, 0xFFF0F0F0);
+                      g.fill(cx + 3 * u, top + 10 * u, cx + 9 * u, height, 0xFF901010);
+                  }
+
+                  if (now - ParkourLive.popupAt < 2500) {
+                      String name = ParkourLive.popupName.isEmpty() ? "" : ParkourLive.popupName + " ";
+                      int total = 18 + mc.font.width(name + ParkourLive.popupText) + 8;
+                      int left = (width - total) / 2, y = height - 74;
+                      g.fill(left, y, left + total, y + 18, 0xB0000000);
+                      String action = ParkourLive.popupAction;
+                      if (!GiftImages.draw(g, ParkourLive.popupGift, left + 2, y + 1, 16)) {
+                          g.item(action.startsWith("punch") ? icon : new ItemStack(action.startsWith("naik") ? Items.EMERALD
+                                  : action.startsWith("turun") ? Items.GUNPOWDER : Items.NETHER_STAR), left + 2, y + 1);
+                      }
+                      g.text(mc.font, name, left + 20, y + 5, 0xFFFFFF55);
+                      g.text(mc.font, ParkourLive.popupText, left + 20 + mc.font.width(name), y + 5, 0xFFFFFFFF);
+                  }
+              }
+          }
+          EOF
+          cat > parkourlive/src/main/java/com/parkourlive/GiftImages.java <<'EOF'
+          package com.parkourlive;
+
+          import com.mojang.blaze3d.platform.NativeImage;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.GuiGraphicsExtractor;
+          import net.minecraft.client.renderer.RenderPipelines;
+          import net.minecraft.client.renderer.texture.DynamicTexture;
+          import net.minecraft.resources.Identifier;
+
+          import java.net.URI;
+          import java.util.Locale;
+          import java.util.Map;
+          import java.util.Set;
+          import java.util.concurrent.ConcurrentHashMap;
+
+          /** Mengunduh foto gift sekali saja lalu menggambarnya di layar. */
+          final class GiftImages {
+              private record Picture(Identifier id, int width, int height) { }
+
+              private static final Map<String, Picture> READY = new ConcurrentHashMap<>();
+              private static final Set<String> REQUESTED = ConcurrentHashMap.newKeySet();
+              private static int count;
+
+              // false = foto belum ada, pemanggil menggambar ikon biasa
+              static boolean draw(GuiGraphicsExtractor g, String gift, int x, int y, int size) {
+                  String key = gift.toLowerCase(Locale.ROOT);
+                  Picture p = READY.get(key);
+                  if (p != null) {
+                      g.blit(RenderPipelines.GUI_TEXTURED, p.id(), x, y, 0f, 0f, size, size,
+                              p.width(), p.height(), p.width(), p.height());
+                      return true;
+                  }
+                  String url = ParkourLive.giftUrls.get(key);
+                  if (url != null && REQUESTED.add(url)) download(key, url);
+                  return false;
+              }
+
+              private static void download(String key, String url) {
+                  Thread thread = new Thread(() -> {
+                      try (var in = URI.create(url).toURL().openStream()) {
+                          NativeImage image = NativeImage.read(in);
+                          Minecraft mc = Minecraft.getInstance();
+                          mc.execute(() -> {
+                              Identifier id = Identifier.fromNamespaceAndPath("parkourlive", "gift/" + count++);
+                              mc.getTextureManager().register(id, new DynamicTexture(id::toString, image));
+                              READY.put(key, new Picture(id, image.getWidth(), image.getHeight()));
+                          });
+                      } catch (Exception e) {
+                          System.err.println("[ParkourLive] Foto gift gagal dimuat: " + e);
+                      }
+                  }, "parkourlive-gambar");
+                  thread.setDaemon(true);
+                  thread.start();
               }
           }
           EOF
@@ -700,6 +990,7 @@ jobs:
                               b -> run(mod, id));
                   }
                   button(x, 124, w, "Stop / Lanjut Timer", b -> run(mod, "timer"));
+                  button(x, 148, w, "Punch: " + (ParkourLive.punchOn ? "ON" : "OFF"), b -> run(mod, "togglepunch"));
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -732,7 +1023,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "1.5.0",
+            "version": "2.0.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
