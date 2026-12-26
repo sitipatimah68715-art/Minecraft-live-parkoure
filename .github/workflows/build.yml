@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '3.0.0'
+          version = '3.1.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -193,6 +193,10 @@ jobs:
               private long freezeUntil;
               private String freezePos = "";
               private int gloveStage;
+              // Antrean nama follower baru untuk ditampilkan di layar
+              static final java.util.Queue<String> follows = new java.util.concurrent.ConcurrentLinkedQueue<>();
+              static volatile boolean followSound;
+              private final java.util.Set<String> followed = java.util.concurrent.ConcurrentHashMap.newKeySet();
               static volatile int style; // 0 = Simpel, 1 = Pixel, 2 = Ender Dragon
               static final int[] hudX = new int[4], hudY = new int[4];
               // nama gift (huruf kecil) -> alamat foto gift dari TikTok
@@ -325,6 +329,10 @@ jobs:
                       }
                   }
                   if (ticks % 5 == 0) readLevel(server, player);
+                  if (followSound) {
+                      followSound = false;
+                      run(server, "execute as @a at @s run playsound minecraft:entity.player.levelup master @s");
+                  }
                   punchOn = !get("punch").equals("off");
                   resetSeconds = resetAt > 0 ? (int) ((resetAt - ticks + 19) / 20) : 0;
                   if (ticks % 20 == 0) {
@@ -789,6 +797,15 @@ jobs:
                                       addGift(event.getGift().getName(), event.getCombo(),
                                               event.getUser().getProfileName());
                                   })
+                                  .onFollow((c, event) -> {
+                                      if (mine != generation) return;
+                                      String name = clean(event.getUser().getProfileName());
+                                      // Follow berulang dari nama yang sama tidak ditampilkan lagi
+                                      if (followed.add(name) && follows.size() < 20) {
+                                          follows.add(name);
+                                          followSound = true;
+                                      }
+                                  })
                                   .onDisconnected((c, event) -> {
                                       if (mine == generation) {
                                           client = null;
@@ -982,6 +999,7 @@ jobs:
                       drawReset(graphics, mc);
                       drawNotes(graphics, mc);
                       drawExtras(graphics, mc);
+                      drawFollow(graphics, mc);
                   });
                   ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                       if (screen instanceof PauseScreen) {
@@ -1067,6 +1085,72 @@ jobs:
                   g.text(mc.font, time, tx + 22, ty + 5, 0xFFE9B8FF);
               }
 
+              private static String follower = "";
+              private static long followStart;
+
+              // Spanduk "THANKS FOR FOLLOW": masuk memantul, hati berdetak, confetti, lalu keluar
+              private static void drawFollow(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  long now = System.currentTimeMillis();
+                  if (now - followStart > 4200) {
+                      String next = ParkourLive.follows.poll();
+                      if (next == null) return;
+                      follower = next;
+                      followStart = now;
+                  }
+                  long age = now - followStart;
+                  // Ease-out-back untuk masuk, meluncur ke kanan saat keluar
+                  double p = Math.min(1.0, age / 500.0) - 1;
+                  double in = 1 + 2.7 * p * p * p + 1.7 * p * p;
+                  int width = g.guiWidth();
+                  int w = Math.max(190, mc.font.width(follower) * 2 + 60);
+                  int x = (int) ((width - w) / 2 - (1 - in) * (width + w) / 2);
+                  if (age > 3700) x += (int) ((age - 3700) / 500.0 * (age - 3700) / 500.0 * width);
+                  int y = g.guiHeight() / 2 - 62;
+
+                  // Pita miring dua warna
+                  for (int row = 0; row < 44; row++) {
+                      int skew = (44 - row) / 4;
+                      g.fill(x + skew, y + row, x + w + skew, y + row + 1, row < 17 ? 0xF0FF2D6F : 0xE8141022);
+                  }
+                  g.fill(x + 10, y - 2, x + w + 11, y, 0xFF25F4EE);
+                  g.fill(x, y + 44, x + w, y + 46, 0xFF25F4EE);
+                  // Kilau menyapu pita
+                  int shine = x + (int) (age % 1400 / 1400.0 * (w - 14));
+                  g.fill(shine + 8, y, shine + 14, y + 17, 0x60FFFFFF);
+
+                  String title = "THANKS FOR FOLLOW";
+                  g.text(mc.font, title, x + (w - mc.font.width(title)) / 2 + 8, y + 5, 0xFFFFFFFF);
+                  big(g, mc, follower, x + w / 2 + 3, y + 22, 0xFFFFE14D);
+
+                  int beat = age % 600 < 150 ? 3 : 2;
+                  heart(g, x - 4, y + 22, beat);
+                  heart(g, x + w + 8, y + 22, beat);
+
+                  // Confetti menyebar dari tengah
+                  if (age < 1600) {
+                      int[] colors = {0xFFFF2D6F, 0xFF25F4EE, 0xFFFFE14D, 0xFFB44CFF};
+                      double t = age / 1000.0;
+                      for (int i = 0; i < 24; i++) {
+                          double angle = Math.PI * 2 * i / 24;
+                          double speed = 70 + i * 29 % 50;
+                          int cx = width / 2 + (int) (Math.cos(angle) * speed * t);
+                          int cy = y + 20 + (int) (Math.sin(angle) * speed * t + 60 * t * t);
+                          g.fill(cx, cy, cx + 3, cy + 3, colors[i % 4]);
+                      }
+                  }
+              }
+
+              // Hati pixel, berpusat di (cx, cy)
+              private static void heart(net.minecraft.client.gui.GuiGraphicsExtractor g, int cx, int cy, int u) {
+                  String[] shape = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
+                  for (int r = 0; r < shape.length; r++) {
+                      for (int c = 0; c < 7; c++) {
+                          if (shape[r].charAt(c) != '#') continue;
+                          int x = cx + (c - 3) * u, y = cy + (r - 3) * u;
+                          g.fill(x, y, x + u, y + u, r == 1 && c == 1 ? 0xFFFFFFFF : 0xFFFF2D6F);
+                      }
+                  }
+              }
               // Daftar gift terbaru di atas darah, ukurannya bisa diatur
               private static void drawNotes(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
                   long now = System.currentTimeMillis();
@@ -1322,6 +1406,10 @@ jobs:
                       ParkourLive.hudX[selected] = 0;
                       ParkourLive.hudY[selected] = 0;
                       move(0, 0);
+                  });
+                  button(cx - 240, y + 124, 150, "Tes Follow", b -> {
+                      ParkourLive.follows.add("Penonton_Baru");
+                      Minecraft.getInstance().gui.setScreen(null);
                   });
                   // Kolom kanan: pengaturan dan tombol coba
                   int rx = cx + 90;
@@ -1629,7 +1717,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "3.0.0",
+            "version": "3.1.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
