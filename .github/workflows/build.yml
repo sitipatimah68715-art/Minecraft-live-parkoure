@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '1.1.0'
+          version = '1.2.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -68,6 +68,56 @@ jobs:
           }
           rootProject.name = 'parkourlive'
           EOF
+          cat > parkourlive/src/main/java/com/parkourlive/Actions.java <<'EOF'
+          package com.parkourlive;
+
+          /** Daftar aksi: id, nama di menu, perintah (yang diawali @ ditangani khusus). */
+          final class Actions {
+              static final String[][] ALL = {
+                      {"punch", "Punch", "@punch"},
+                      {"naik1", "Naik 1 Lvl", "@level 1"},
+                      {"turun1", "Turun 1 Lvl", "@level -1"},
+                      {"naik10", "Naik 10 Lvl", "@level 10"},
+                      {"turun10", "Turun 10 Lvl", "@level -10"},
+                      {"reset", "Reset (3 dtk)", "@reset"},
+                      {"instan", "Reset Instan", "@instan"},
+                      {"savereset", "Save Reset", "@savereset"},
+                      {"terbang", "Terbang", "effect give @a levitation 5 3; effect give @a slow_falling 12"},
+                      {"lompat", "Lompat", "effect give @a jump_boost 10 1"},
+                      {"cepat", "Cepat", "effect give @a speed 10 3"},
+                      {"lambat", "Lambat", "effect give @a slowness 5 2"},
+                      {"buta", "Buta", "effect give @a blindness 5"},
+                      {"perisai", "Perisai", "effect give @a resistance 30 4; effect give @a fire_resistance 30"},
+                      {"mati", "Mati", ""}};
+
+              static String icon(String id) {
+                  return switch (id) {
+                      case "punch" -> "diamond_sword";
+                      case "naik1" -> "emerald";
+                      case "turun1" -> "redstone";
+                      case "naik10" -> "nether_star";
+                      case "turun10" -> "gunpowder";
+                      case "reset" -> "clock_00";
+                      case "instan" -> "ender_pearl";
+                      case "savereset" -> "paper";
+                      case "terbang" -> "feather";
+                      case "lompat" -> "slime_ball";
+                      case "cepat" -> "golden_apple";
+                      case "lambat" -> "clay_ball";
+                      case "buta" -> "ink_sac";
+                      case "perisai" -> "iron_chestplate";
+                      default -> "stick";
+                  };
+              }
+
+              static int index(String id) {
+                  for (int i = 0; i < ALL.length; i++) {
+                      if (ALL[i][0].equals(id)) return i;
+                  }
+                  return ALL.length - 1;
+              }
+          }
+          EOF
           cat > parkourlive/src/main/java/com/parkourlive/ParkourLive.java <<'EOF'
           package com.parkourlive;
 
@@ -78,11 +128,15 @@ jobs:
           import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
           import net.fabricmc.loader.api.FabricLoader;
           import net.minecraft.server.MinecraftServer;
+          import net.minecraft.server.level.ServerPlayer;
 
           import java.io.IOException;
           import java.nio.charset.StandardCharsets;
           import java.nio.file.Files;
           import java.nio.file.Path;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
           import java.util.Locale;
           import java.util.Properties;
           import java.util.Queue;
@@ -101,6 +155,8 @@ jobs:
               private volatile boolean running;
               private volatile String notice;
               private long ticks;
+              private long startTick;
+              private long resetAt;
 
               @Override
               public void onInitialize() {
@@ -108,6 +164,8 @@ jobs:
                   loadConfig();
                   ServerLifecycleEvents.SERVER_STARTED.register(server -> {
                       ticks = 0;
+                      startTick = 0;
+                      resetAt = 0;
                       running = true;
                       commands.clear();
                   });
@@ -119,21 +177,147 @@ jobs:
                   ticks++;
                   if (ticks % 600 == 1 && enabled && client == null && !connecting) connect();
 
+                  var players = server.getPlayerList().getPlayers();
+                  if (players.isEmpty()) return;
+                  ServerPlayer player = players.get(0);
+                  String world = "save." + server.getWorldData().getLevelName() + ".";
+                  if (get(world + "reset").isEmpty()) set(world + "reset", position(player));
+
                   if (notice != null) {
                       run(server, "tellraw @a {\"text\":\"" + notice + "\"}");
                       notice = null;
+                  }
+                  if (resetAt > 0) {
+                      if (ticks >= resetAt) {
+                          resetAt = 0;
+                          reset(server, world);
+                      } else if ((resetAt - ticks) % 20 == 0) {
+                          title(server, "Reset " + (resetAt - ticks) / 20);
+                      }
                   }
                   // Satu aksi tiap 4 tick supaya gift beruntun tidak bikin lag
                   if (ticks % 4 == 0) {
                       String next = commands.poll();
                       if (next != null) {
-                          for (String part : next.split(";")) run(server, part.trim());
+                          String[] part = next.split("\n");
+                          perform(server, player, world, part[0]);
+                          if (part.length == 3) popup(server, part[0], part[1], part[2]);
                       }
                   }
                   if (ticks % 2 == 0) {
-                      long s = ticks / 20;
+                      long t = ticks - startTick;
+                      long s = t / 20;
                       run(server, String.format(Locale.ROOT,
-                              "title @a actionbar {\"text\":\"%d:%02d.%d\"}", s / 60, s % 60, (ticks % 20) / 2));
+                              "title @a actionbar {\"text\":\"Lvl %d/%d  %d:%02d.%d\"}",
+                              current(world), levels(world).size(), s / 60, s % 60, (t % 20) / 2));
+                  }
+              }
+
+              private void perform(MinecraftServer server, ServerPlayer player, String world, String id) {
+                  if (id.equals("simpanlevel")) {
+                      List<String> list = levels(world);
+                      list.add(position(player));
+                      set(world + "levels", String.join(";", list));
+                      set(world + "current", String.valueOf(list.size()));
+                      title(server, "Level " + list.size() + " disimpan");
+                      return;
+                  }
+                  if (id.equals("hapuslevel")) {
+                      List<String> list = levels(world);
+                      if (!list.isEmpty()) list.remove(list.size() - 1);
+                      set(world + "levels", String.join(";", list));
+                      set(world + "current", String.valueOf(Math.min(current(world), list.size())));
+                      title(server, "Sisa " + list.size() + " level");
+                      return;
+                  }
+                  String command = Actions.ALL[Actions.index(id)][2];
+                  if (command.equals("@punch")) {
+                      run(server, "execute as @a at @s rotated ~ 0 run tp @s ^ ^0.6 ^-2.5");
+                      run(server, "execute as @a at @s run playsound minecraft:entity.player.attack.knockback master @s");
+                  } else if (command.startsWith("@level ")) {
+                      move(server, world, Integer.parseInt(command.substring(7)));
+                  } else if (command.equals("@reset")) {
+                      if (resetAt == 0) resetAt = ticks + 61;
+                  } else if (command.equals("@instan")) {
+                      resetAt = 0;
+                      reset(server, world);
+                  } else if (command.equals("@savereset")) {
+                      set(world + "reset", position(player));
+                      title(server, "Titik reset disimpan");
+                  } else {
+                      for (String part : command.split(";")) run(server, part.trim());
+                  }
+              }
+
+              // Tengah layar: ikon, nama gift, dan nama pengirim berwarna
+              private void popup(MinecraftServer server, String action, String gift, String sender) {
+                  String[] colors = {"aqua", "yellow", "light_purple", "green", "gold", "red"};
+                  String color = colors[Math.floorMod(sender.hashCode(), colors.length)];
+                  String label = escape(gift + " - " + Actions.ALL[Actions.index(action)][1]);
+                  run(server, "title @a times 5 40 10");
+                  run(server, "title @a subtitle {\"text\":\"" + escape(sender) + "\",\"color\":\"" + color + "\"}");
+                  run(server, "title @a title {\"text\":\"" + label + "\"}");
+                  // Ditimpa versi berikon; kalau ikon tidak didukung, tulisan di atas tetap tampil
+                  run(server, "title @a title [{\"atlas\":\"minecraft:items\",\"sprite\":\"item/" + Actions.icon(action)
+                          + "\"},{\"text\":\" " + label + "\"}]");
+              }
+
+              private static String escape(String text) {
+                  StringBuilder out = new StringBuilder();
+                  for (char c : text.toCharArray()) {
+                      if (c == '"' || c == '\\') out.append('\\');
+                      if (c >= ' ') out.append(c);
+                  }
+                  return out.toString();
+              }
+
+              private void move(MinecraftServer server, String world, int step) {
+                  List<String> list = levels(world);
+                  if (list.isEmpty()) {
+                      // Belum ada level tersimpan: 1 level = 5 blok
+                      run(server, "execute as @a at @s run tp @s ~ ~" + (step * 5) + " ~");
+                      if (step > 0) run(server, "effect give @a slow_falling 10");
+                      return;
+                  }
+                  int level = Math.max(0, Math.min(list.size(), current(world) + step));
+                  set(world + "current", String.valueOf(level));
+                  teleport(server, level == 0 ? get(world + "reset") : list.get(level - 1));
+                  title(server, "Level " + level);
+              }
+
+              private void reset(MinecraftServer server, String world) {
+                  set(world + "current", "0");
+                  startTick = ticks;
+                  teleport(server, get(world + "reset"));
+                  title(server, "RESET");
+              }
+
+              private void teleport(MinecraftServer server, String position) {
+                  run(server, "tp @a " + position);
+              }
+
+              private static String position(ServerPlayer p) {
+                  return String.format(Locale.ROOT, "%.2f %.2f %.2f %.1f %.1f",
+                          p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
+              }
+
+              private void title(MinecraftServer server, String text) {
+                  run(server, "title @a title {\"text\":\"" + text + "\"}");
+              }
+
+              List<String> levels(String world) {
+                  List<String> list = new ArrayList<>();
+                  for (String item : get(world + "levels").split(";")) {
+                      if (!item.isEmpty()) list.add(item);
+                  }
+                  return list;
+              }
+
+              private int current(String world) {
+                  try {
+                      return Integer.parseInt(get(world + "current"));
+                  } catch (NumberFormatException e) {
+                      return 0;
                   }
               }
 
@@ -144,17 +328,8 @@ jobs:
               }
 
               private void loadConfig() {
-                  // Nama gift (huruf kecil) = perintah. Beberapa perintah dipisah titik koma.
+                  // Aturan gift disimpan sebagai gift.<nama> = id aksi
                   config.setProperty("username", "zyanxiters");
-                  config.setProperty("rose", "execute as @a at @s run tp @s ~ ~3 ~");
-                  config.setProperty("tiktok", "effect give @a slowness 5 2");
-                  config.setProperty("finger heart", "effect give @a resistance 30 4; effect give @a fire_resistance 30");
-                  config.setProperty("gg", "effect give @a jump_boost 10 1");
-                  config.setProperty("ice cream cone", "effect give @a blindness 5");
-                  config.setProperty("doughnut", "execute as @a at @s run tp @s ^ ^1 ^-4");
-                  config.setProperty("hand heart", "execute as @a at @s run tp @s ~ ~10 ~; effect give @a slow_falling 10");
-                  config.setProperty("galaxy", "execute as @a at @s run tp @s ~ ~25 ~; effect give @a levitation 5 3");
-
                   Path file = FabricLoader.getInstance().getConfigDir().resolve("parkourlive.properties");
                   try {
                       if (Files.exists(file)) {
@@ -165,6 +340,13 @@ jobs:
                           try (var out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
                               config.store(out, "Parkour Live: nama gift = perintah");
                           }
+                      }
+                      if (get("rules").isEmpty()) {
+                          String[][] defaults = {{"rose", "naik1"}, {"tiktok", "punch"}, {"finger heart", "perisai"},
+                                  {"gg", "lompat"}, {"ice cream cone", "turun1"}, {"doughnut", "turun10"},
+                                  {"hand heart", "naik10"}, {"galaxy", "instan"}};
+                          for (String[] rule : defaults) config.setProperty("gift." + rule[0], rule[1]);
+                          set("rules", "1");
                       }
                   } catch (IOException e) {
                       System.err.println("[ParkourLive] Gagal membaca config: " + e.getMessage());
@@ -184,7 +366,8 @@ jobs:
                       try {
                           LiveClient live = TikTokLive.newClient(user)
                                   .onGift((c, event) -> {
-                                      if (mine == generation) addGift(event.getGift().getName(), event.getCombo());
+                                      if (mine == generation) addGift(event.getGift().getName(), event.getCombo(),
+                                              event.getUser().getProfileName());
                                   })
                                   .onDisconnected((c, event) -> {
                                       if (mine == generation) {
@@ -205,7 +388,7 @@ jobs:
                       } catch (Throwable e) {
                           System.err.println("[ParkourLive] Gagal terhubung: " + e);
                           if (mine == generation) {
-                              status = "Gagal. Sudah LIVE? Dicoba lagi 30 detik";
+                              status = "Gagal: " + e.getClass().getSimpleName();
                               notice = "[ParkourLive] Belum terhubung. Pastikan sudah LIVE";
                           }
                       } finally {
@@ -252,8 +435,22 @@ jobs:
                   drop();
               }
 
-              void test(String gift) {
-                  addGift(gift, 1);
+              void queue(String action) {
+                  commands.add(action);
+              }
+
+              List<String> gifts() {
+                  List<String> list = new ArrayList<>();
+                  for (String key : config.stringPropertyNames()) {
+                      if (key.startsWith("gift.")) list.add(key.substring(5));
+                  }
+                  Collections.sort(list);
+                  return list;
+              }
+
+              void removeGift(String gift) {
+                  config.remove("gift." + gift);
+                  save();
               }
 
               private void save() {
@@ -265,12 +462,19 @@ jobs:
                   }
               }
 
-              private void addGift(String name, int combo) {
-                  String gift = name.toLowerCase(Locale.ROOT);
-                  String command = config.getProperty(gift);
-                  if (command == null || gift.equals("username")) return;
+              private void addGift(String name, int combo, String sender) {
+                  // "*" berlaku untuk gift lain yang tidak ada di daftar
+                  String key = name.toLowerCase(Locale.ROOT);
+                  String action = config.getProperty("gift." + key,
+                          config.getProperty("gift.*"));
+                  if (action == null) return;
                   int count = Math.max(1, Math.min(combo, 20));
-                  for (int i = 0; i < count && commands.size() < 200; i++) commands.add(command);
+                  for (int i = 0; i < count && commands.size() < 200; i++) commands.add(action + "\n" + clean(name) + "\n" + clean(sender));
+              }
+
+              private static String clean(String text) {
+                  String s = text == null ? "" : text.replace('\n', ' ').trim();
+                  return s.isEmpty() ? "Penonton" : s;
               }
           }
           EOF
@@ -308,24 +512,16 @@ jobs:
           import net.minecraft.client.gui.screens.Screen;
           import net.minecraft.network.chat.Component;
 
-          public class SettingsScreen extends Screen {
-              private static final String[] GIFTS = {
-                      "rose", "tiktok", "finger heart", "gg", "ice cream cone", "doughnut", "hand heart", "galaxy"};
+          import java.util.List;
 
-              // Nama efek dan perintahnya
-              private static final String[][] EFFECTS = {
-                      {"Naik 3", "execute as @a at @s run tp @s ~ ~3 ~"},
-                      {"Naik 10", "execute as @a at @s run tp @s ~ ~10 ~; effect give @a slow_falling 10"},
-                      {"Terbang", "execute as @a at @s run tp @s ~ ~25 ~; effect give @a levitation 5 3"},
-                      {"Perisai", "effect give @a resistance 30 4; effect give @a fire_resistance 30"},
-                      {"Lompat", "effect give @a jump_boost 10 1"},
-                      {"Lambat", "effect give @a slowness 5 2"},
-                      {"Buta", "effect give @a blindness 5"},
-                      {"Mundur", "execute as @a at @s run tp @s ^ ^1 ^-4"},
-                      {"Mati", ""}};
+          public class SettingsScreen extends Screen {
+              private static final int ROWS = 5;
+              private static int tab;
+              private static int page;
 
               private final Screen parent;
               private EditBox username;
+              private EditBox giftName;
               private Button status;
 
               public SettingsScreen(Screen parent) {
@@ -333,62 +529,121 @@ jobs:
                   this.parent = parent;
               }
 
+              private int panel() {
+                  return Math.min(width - 10, 320);
+              }
+
+              private int left() {
+                  return (width - panel()) / 2;
+              }
+
               @Override
               protected void init() {
                   ParkourLive mod = ParkourLive.instance;
-                  int w = Math.min(width - 10, 320);
-                  int left = (width - w) / 2;
-                  int half = w / 2;
+                  int w = panel();
+                  int x = left();
+                  String[] tabs = {"Koneksi", "Gift", "Level"};
+                  for (int i = 0; i < tabs.length; i++) {
+                      int n = i;
+                      button(x + i * (w / 3), 4, w / 3 - 2, tabs[i], b -> {
+                          tab = n;
+                          rebuildWidgets();
+                      }).active = tab != i;
+                  }
+                  status = null;
+                  if (tab == 0) connectionTab(mod, x, w);
+                  else if (tab == 1) giftTab(mod, x, w);
+                  else levelTab(mod, x, w);
+                  button(x, 190, w, "Selesai", b -> onClose());
+              }
 
-                  status = button(left, 4, w, ParkourLive.status, b -> { });
+              private void connectionTab(ParkourLive mod, int x, int w) {
+                  status = button(x, 28, w, ParkourLive.status, b -> { });
                   status.active = false;
-
                   String typed = username == null ? mod.get("username") : username.getValue();
-                  username = new EditBox(font, left, 28, w, 20, Component.literal("Username TikTok"));
+                  username = new EditBox(font, x, 52, w, 20, Component.literal("Username TikTok"));
                   username.setMaxLength(32);
                   username.setValue(typed);
                   addRenderableWidget(username);
+                  button(x, 76, w / 2 - 2, "Sambungkan", b -> mod.connectAs(username.getValue()));
+                  button(x + w / 2, 76, w / 2 - 2, "Putuskan", b -> mod.stopConnection());
+              }
 
-                  button(left, 52, half - 2, "Sambungkan", b -> mod.connectAs(username.getValue()));
-                  button(left + half + 2, 52, half - 2, "Putuskan", b -> mod.stopConnection());
+              private void giftTab(ParkourLive mod, int x, int w) {
+                  String typed = giftName == null ? "" : giftName.getValue();
+                  giftName = new EditBox(font, x, 28, w - 82, 20, Component.literal("Nama gift"));
+                  giftName.setMaxLength(40);
+                  giftName.setValue(typed);
+                  addRenderableWidget(giftName);
+                  button(x + w - 80, 28, 80, "+ Tambah", b -> {
+                      String typedName = giftName.getValue().trim().toLowerCase(java.util.Locale.ROOT);
+                      String name = typedName.equals("mawar") ? "rose" : typedName;
+                      if (name.isEmpty()) return;
+                      mod.set("gift." + name, "punch");
+                      giftName.setValue("");
+                      page = mod.gifts().indexOf(name) / ROWS;
+                      rebuildWidgets();
+                  });
 
-                  for (int i = 0; i < GIFTS.length; i++) {
-                      String gift = GIFTS[i];
-                      int x = left + (i % 2) * (half + 2);
-                      int y = 78 + (i / 2) * 22;
-                      button(x, y, half - 34, label(gift), b -> {
-                          int next = (indexOf(mod.get(gift)) + 1) % EFFECTS.length;
-                          mod.set(gift, EFFECTS[next][1]);
-                          b.setMessage(Component.literal(label(gift)));
-                      });
-                      button(x + half - 33, y, 31, "Tes", b -> {
-                          mod.test(gift);
-                          Minecraft.getInstance().gui.setScreen(null);
+                  List<String> gifts = mod.gifts();
+                  int pages = Math.max(1, (gifts.size() + ROWS - 1) / ROWS);
+                  page = Math.max(0, Math.min(page, pages - 1));
+                  for (int i = 0; i < ROWS && page * ROWS + i < gifts.size(); i++) {
+                      String gift = gifts.get(page * ROWS + i);
+                      String key = "gift." + gift;
+                      int y = 52 + i * 22;
+                      int action = w - 20 - 90 - 20 - 20 - 32 - 20;
+                      button(x, y, 108, gift, b -> { }).active = false;
+                      button(x + 110, y, 20, "<", b -> change(mod, key, -1));
+                      button(x + 130, y, action, Actions.ALL[Actions.index(mod.get(key))][1], b -> change(mod, key, 1));
+                      button(x + 130 + action, y, 20, ">", b -> change(mod, key, 1));
+                      button(x + 152 + action, y, 30, "Tes", b -> run(mod, mod.get(key) + "\n" + gift + "\nTes"));
+                      button(x + w - 20, y, 20, "X", b -> {
+                          mod.removeGift(gift);
+                          rebuildWidgets();
                       });
                   }
+                  button(x, 164, 60, "< Hal", b -> {
+                      page--;
+                      rebuildWidgets();
+                  });
+                  button(x + 62, 164, w - 124, "Halaman " + (page + 1) + "/" + pages, b -> { }).active = false;
+                  button(x + w - 60, 164, 60, "Hal >", b -> {
+                      page++;
+                      rebuildWidgets();
+                  });
+              }
 
-                  button(left, 170, w, "Selesai", b -> onClose());
+              private void levelTab(ParkourLive mod, int x, int w) {
+                  int half = w / 2;
+                  button(x, 28, half - 2, "Simpan Level di sini", b -> run(mod, "simpanlevel"));
+                  button(x + half, 28, half - 2, "Hapus Level Terakhir", b -> run(mod, "hapuslevel"));
+                  String[] ids = {"savereset", "punch", "reset", "instan", "naik1", "turun1", "naik10", "turun10"};
+                  for (int i = 0; i < ids.length; i++) {
+                      String id = ids[i];
+                      button(x + (i % 2) * half, 56 + (i / 2) * 24, half - 2, Actions.ALL[Actions.index(id)][1],
+                              b -> run(mod, id));
+                  }
+              }
+
+              private void change(ParkourLive mod, String key, int step) {
+                  int n = Actions.ALL.length;
+                  mod.set(key, Actions.ALL[(Actions.index(mod.get(key)) + step + n) % n][0]);
+                  rebuildWidgets();
+              }
+
+              private void run(ParkourLive mod, String action) {
+                  mod.queue(action);
+                  Minecraft.getInstance().gui.setScreen(null);
               }
 
               private Button button(int x, int y, int w, String text, Button.OnPress action) {
                   return addRenderableWidget(Button.builder(Component.literal(text), action).bounds(x, y, w, 20).build());
               }
 
-              private static int indexOf(String command) {
-                  for (int i = 0; i < EFFECTS.length; i++) {
-                      if (EFFECTS[i][1].equals(command)) return i;
-                  }
-                  return -1;
-              }
-
-              private static String label(String gift) {
-                  int i = indexOf(ParkourLive.instance.get(gift));
-                  return gift + ": " + (i < 0 ? "Custom" : EFFECTS[i][0]);
-              }
-
               @Override
               public void tick() {
-                  status.setMessage(Component.literal(ParkourLive.status));
+                  if (status != null) status.setMessage(Component.literal(ParkourLive.status));
               }
 
               @Override
@@ -401,7 +656,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "1.1.0",
+            "version": "1.2.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
