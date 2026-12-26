@@ -12,7 +12,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '2.1.0'
+          version = '2.2.0'
           group = 'com.parkourlive'
 
           repositories {
@@ -174,6 +174,10 @@ jobs:
               static volatile String popupAction = "punch";
               static volatile String popupGift = "", resetBy = "", resetGift = "", saveGift = "";
               static volatile int resetSeconds;
+              static volatile int shield;
+              private static final int MAX_SHIELD = 10;
+              // Geseran posisi HUD: 0 level, 1 timer, 2 shield, 3 punch
+              static final int[] hudX = new int[4], hudY = new int[4];
               // nama gift (huruf kecil) -> alamat foto gift dari TikTok
               static final java.util.Map<String, String> giftUrls = new java.util.concurrent.ConcurrentHashMap<>();
               private String streakKey = "";
@@ -452,7 +456,27 @@ jobs:
                   return out.toString();
               }
 
+              private void setShield(int value) {
+                  shield = Math.max(0, Math.min(MAX_SHIELD, value));
+                  set("shield", String.valueOf(shield));
+              }
+
+              private void actionbar(MinecraftServer server, String text) {
+                  run(server, "title @a actionbar {\"text\":\"" + text + "\"}");
+              }
+
               private void move(MinecraftServer server, int step) {
+                  if (step > 0 && level >= MAX - 1) {
+                      setShield(shield + 1);
+                      actionbar(server, "SHIELD +1 (" + shield + "/" + MAX_SHIELD + ")");
+                      return;
+                  }
+                  if (step < 0 && shield > 0) {
+                      setShield(shield - 1);
+                      actionbar(server, "Ditahan SHIELD! Sisa " + shield);
+                      run(server, "execute as @a at @s run playsound minecraft:item.shield.block master @s");
+                      return;
+                  }
                   // Paling tinggi awal bagian 99-100, supaya level 100 tetap dimainkan sebelum naik kuda
                   int target = Math.max(1, Math.min(MAX - 1, level + step));
                   if (SPAWN[target - 1].isEmpty()) target += step > 0 ? 1 : -1;
@@ -470,6 +494,7 @@ jobs:
 
               private void reset(MinecraftServer server, String world) {
                   startTick = ticks;
+                  setShield(0);
                   if (won) pausedAt = -1;
                   won = false;
                   if (pausedAt >= 0) pausedAt = ticks;
@@ -527,11 +552,24 @@ jobs:
                               set("rules", "2");
                           }
                           // Alamat foto gift dari sambungan sebelumnya
+                      shield = number("shield");
+                      for (int i = 0; i < 4; i++) {
+                          hudX[i] = number("hud.x" + i);
+                          hudY[i] = number("hud.y" + i);
+                      }
                           for (String key : config.stringPropertyNames()) {
                               if (key.startsWith("img.")) giftUrls.put(key.substring(4), get(key));
                           }
                       } catch (IOException e) {
                       System.err.println("[ParkourLive] Gagal membaca config: " + e.getMessage());
+                  }
+              }
+
+              private int number(String key) {
+                  try {
+                      return Integer.parseInt(get(key));
+                  } catch (NumberFormatException e) {
+                      return 0;
                   }
               }
 
@@ -725,13 +763,19 @@ jobs:
                       int total = 18 + mc.font.width(level) + 10 + 18 + mc.font.width(time);
                       int x = (graphics.guiWidth() / 2 - total) / 2;
                       graphics.pose().pushMatrix();
+                      graphics.pose().translate(ParkourLive.hudX[0], ParkourLive.hudY[0]);
                       graphics.pose().scale(2f, 2f);
                       graphics.item(new ItemStack(Items.NETHER_STAR), x, 2);
                       graphics.text(mc.font, level, x + 18, 6, 0xFFFFD700);
+                      graphics.pose().popMatrix();
                       int right = x + 18 + mc.font.width(level) + 10;
+                      graphics.pose().pushMatrix();
+                      graphics.pose().translate(ParkourLive.hudX[1], ParkourLive.hudY[1]);
+                      graphics.pose().scale(2f, 2f);
                       graphics.item(new ItemStack(Items.CLOCK), right, 2);
                       graphics.text(mc.font, time, right + 18, 6, 0xFFFFFFFF);
                       graphics.pose().popMatrix();
+                      drawShield(graphics, mc);
                       drawPunch(graphics, mc);
                       drawReset(graphics, mc);
                   });
@@ -776,6 +820,16 @@ jobs:
                   g.pose().popMatrix();
               }
 
+              private static void drawShield(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  String text = "SHIELD : " + ParkourLive.shield + (ParkourLive.shield >= 10 ? " MAX" : "");
+                  int w = 18 + mc.font.width(text) + 8;
+                  int x = (g.guiWidth() - w) / 2 + ParkourLive.hudX[2];
+                  int y = 61 + ParkourLive.hudY[2];
+                  g.fill(x, y, x + w, y + 18, 0x90000000);
+                  g.item(new ItemStack(Items.SHIELD), x + 2, y + 1);
+                  g.text(mc.font, text, x + 20, y + 5, 0xFF55FFFF);
+              }
+
               // Lencana PUNCH ON/OFF, nama pengirim, dan sarung tinju merah saat memukul
               private static void drawPunch(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
                   int width = g.guiWidth(), height = g.guiHeight();
@@ -784,11 +838,12 @@ jobs:
 
                   String state = ParkourLive.punchOn ? "ON" : "OFF";
                   int w = 18 + mc.font.width("PUNCH " + state) + 8;
-                  int x = (width - w) / 2;
-                  g.fill(x, 40, x + w, 58, 0x90000000);
-                  g.item(icon, x + 2, 41);
-                  g.text(mc.font, "PUNCH ", x + 20, 45, 0xFFFFFFFF);
-                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), 45, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
+                  int x = (width - w) / 2 + ParkourLive.hudX[3];
+                  int y = 40 + ParkourLive.hudY[3];
+                  g.fill(x, y, x + w, y + 18, 0x90000000);
+                  g.item(icon, x + 2, y + 1);
+                  g.text(mc.font, "PUNCH ", x + 20, y + 5, 0xFFFFFFFF);
+                  g.text(mc.font, state, x + 20 + mc.font.width("PUNCH "), y + 5, ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555);
 
                   long age = now - ParkourLive.punchAt;
                   if (age < 450) {
@@ -874,6 +929,61 @@ jobs:
                   }, "parkourlive-gambar");
                   thread.setDaemon(true);
                   thread.start();
+              }
+          }
+          EOF
+          cat > parkourlive/src/main/java/com/parkourlive/HudScreen.java <<'EOF'
+          package com.parkourlive;
+
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+
+          /** Geser posisi level, timer, shield, dan punch dengan tombol panah. */
+          public class HudScreen extends Screen {
+              private static final String[] NAMES = {"Level", "Timer", "Shield", "Punch"};
+              private static int selected;
+              private final Screen parent;
+
+              public HudScreen(Screen parent) {
+                  super(Component.literal("Atur Posisi HUD"));
+                  this.parent = parent;
+              }
+
+              @Override
+              protected void init() {
+                  int cx = width / 2, y = height / 2 - 30;
+                  button(cx - 75, y, 150, "Geser: " + NAMES[selected], b -> {
+                      selected = (selected + 1) % NAMES.length;
+                      b.setMessage(Component.literal("Geser: " + NAMES[selected]));
+                  });
+                  button(cx - 25, y + 24, 50, "Atas", b -> move(0, -8));
+                  button(cx - 77, y + 48, 50, "Kiri", b -> move(-8, 0));
+                  button(cx + 27, y + 48, 50, "Kanan", b -> move(8, 0));
+                  button(cx - 25, y + 72, 50, "Bawah", b -> move(0, 8));
+                  button(cx - 75, y + 100, 150, "Posisi Awal", b -> {
+                      ParkourLive.hudX[selected] = 0;
+                      ParkourLive.hudY[selected] = 0;
+                      move(0, 0);
+                  });
+                  button(cx - 75, y + 124, 150, "Selesai", b -> onClose());
+              }
+
+              private void move(int dx, int dy) {
+                  ParkourLive.hudX[selected] += dx;
+                  ParkourLive.hudY[selected] += dy;
+                  ParkourLive.instance.set("hud.x" + selected, String.valueOf(ParkourLive.hudX[selected]));
+                  ParkourLive.instance.set("hud.y" + selected, String.valueOf(ParkourLive.hudY[selected]));
+              }
+
+              private void button(int x, int y, int w, String text, Button.OnPress action) {
+                  addRenderableWidget(Button.builder(Component.literal(text), action).bounds(x, y, w, 20).build());
+              }
+
+              @Override
+              public void onClose() {
+                  Minecraft.getInstance().gui.setScreen(parent);
               }
           }
           EOF
@@ -1027,6 +1137,7 @@ jobs:
                   }
                   button(x, 124, w, "Stop / Lanjut Timer", b -> run(mod, "timer"));
                   button(x, 148, w, "Punch: " + (ParkourLive.punchOn ? "ON" : "OFF"), b -> run(mod, "togglepunch"));
+                  button(x, 170, w, "Atur Posisi HUD", b -> Minecraft.getInstance().gui.setScreen(new HudScreen(this)));
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -1059,7 +1170,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "2.1.0",
+            "version": "2.2.0",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
