@@ -3,13 +3,13 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
-    name: Minecraft ${{ matrix.mc }}
+    name: ${{ matrix.tugas }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { mc: '26.2', loader: '0.19.3', api: '0.161.0+26.2' }
-          - { mc: '26.3', loader: '0.19.5', api: '0.161.0+26.3' }
+          - { tugas: 'Buat mod', mc: '26.2', loader: '0.19.3', api: '0.161.0+26.2' }
+          - { tugas: 'Cek 26.3', mc: '26.3', loader: '0.19.5', api: '0.161.0+26.3' }
     steps:
       - uses: actions/checkout@v4
       - name: Buat semua file mod
@@ -2261,17 +2261,33 @@ jobs:
               static void registerKeys() {
                   KeyMapping.Category category = KeyMapping.Category.register(
                           Identifier.fromNamespaceAndPath("parkourlive", "main"));
-                  menu = key("menu", InputConstants.KEY_K, category);
-                  SLOTS.add(key("slot1", InputConstants.KEY_H, category));
-                  SLOTS.add(key("slot2", InputConstants.KEY_J, category));
-                  SLOTS.add(key("slot3", InputConstants.KEY_N, category));
-                  SLOTS.add(key("slot4", InputConstants.KEY_M, category));
+                  menu = key("menu", code("KEY_K"), category);
+                  SLOTS.add(key("slot1", code("KEY_H"), category));
+                  SLOTS.add(key("slot2", code("KEY_J"), category));
+                  SLOTS.add(key("slot3", code("KEY_N"), category));
+                  SLOTS.add(key("slot4", code("KEY_M"), category));
                   ClientTickEvents.END_CLIENT_TICK.register(mc -> tick(mc));
               }
 
-              private static KeyMapping key(String name, int code, KeyMapping.Category category) {
+              // Kode dan jenis tombol beda di 26.2 dan 26.3, jadi tidak boleh ditanam saat build
+          private static int code(String field) {
+              try {
+                  return InputConstants.class.getField(field).getInt(null);
+              } catch (ReflectiveOperationException e) {
+                  throw new IllegalStateException("tombol tidak dikenal: " + field, e);
+              }
+          }
+
+          private static InputConstants.Type keyboard() {
+              for (InputConstants.Type type : InputConstants.Type.values()) {
+                  if (type.name().equals("KEYBOARD") || type.name().equals("KEYSYM")) return type;
+              }
+              throw new IllegalStateException("jenis keyboard tidak ditemukan");
+          }
+
+          private static KeyMapping key(String name, int code, KeyMapping.Category category) {
                   return KeyMappingHelper.registerKeyMapping(
-                          new KeyMapping("key.parkourlive." + name, InputConstants.Type.KEYSYM, code, category));
+                          new KeyMapping("key.parkourlive." + name, keyboard(), code, category));
               }
 
               private static void tick(Minecraft mc) {
@@ -2613,25 +2629,13 @@ jobs:
           cat > parkourlive/src/main/java/com/parkourlive/MapScreen.java <<'EOF'
           package com.parkourlive;
 
-          import net.fabricmc.loader.api.FabricLoader;
           import net.minecraft.client.Minecraft;
           import net.minecraft.client.gui.components.Button;
           import net.minecraft.client.gui.screens.Screen;
           import net.minecraft.network.chat.Component;
 
-          import java.io.IOException;
-          import java.io.InputStream;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.util.Map;
-          import java.util.concurrent.ConcurrentHashMap;
-          import java.util.zip.ZipEntry;
-          import java.util.zip.ZipInputStream;
-
-          /** Pilih map parkour, dan pasang map yang ikut di dalam mod ke folder saves. */
+          /** Pilih map parkour; biasanya sudah terpilih otomatis dari nama world. */
           public class MapScreen extends ModernScreen {
-              // Status pemasangan tetap tersimpan walau layar ditutup
-              private static final Map<String, String> STATE = new ConcurrentHashMap<>();
               private final Screen parent;
 
               public MapScreen(Screen parent) {
@@ -2640,79 +2644,25 @@ jobs:
               }
 
               @Override
+              protected void extra(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+                  String title = "Map yang bisa dipakai (ketuk untuk memilih)";
+                  g.text(font, title, (width - font.width(title)) / 2, 188, 0xFFEAF0FF);
+              }
+
+              @Override
               protected void init() {
                   int x = width / 2 - 110;
                   for (int i = 0; i < Maps.IDS.length; i++) {
                       String id = Maps.IDS[i];
                       boolean chosen = id.equals(ParkourLive.mapId);
-                      boolean bundled = MapScreen.class.getResource("/maps/" + id + ".zip") != null;
-                      addRenderableWidget(Button.builder(Component.literal(Maps.NAMES[i] + (chosen ? " - AKTIF" : "")), b -> {
+                      var entry = Button.builder(Component.literal(Maps.NAMES[i] + (chosen ? " - AKTIF" : "")), b -> {
                           ParkourLive.instance.chooseMap(id);
                           rebuildWidgets();
-                      }).bounds(x, 8 + i * 24, bundled ? 142 : 220, 20).build());
-                      if (!bundled) continue;
-                      String folder = folder(id);
-                      boolean installed = Files.exists(saves().resolve(folder).resolve("level.dat"));
-                      String label = installed ? "Terpasang" : STATE.getOrDefault(id, "Pasang");
-                      Button install = Button.builder(Component.literal(label), b -> install(id, folder))
-                              .bounds(x + 146, 8 + i * 24, 74, 20).build();
-                      install.active = !installed && !label.equals("Memasang...");
-                      addRenderableWidget(install);
+                      }).bounds(x, 8 + i * 24, 220, 20).build();
+                      addRenderableWidget(entry);
                   }
                   addRenderableWidget(Button.builder(Component.literal("Kembali"), b -> onClose())
                           .bounds(x, 160, 220, 20).build());
-              }
-
-              private static Path saves() {
-                  return FabricLoader.getInstance().getGameDir().resolve("saves");
-              }
-
-              private static String folder(String id) {
-                  String number = id.substring(id.length() - 1);
-                  String kind = id.startsWith("spiral") ? "Parkour Spiral" : "Parkour Paradise";
-                  return number.equals("1") ? kind : kind + " " + number;
-              }
-
-              private void install(String id, String folder) {
-                  STATE.put(id, "Memasang...");
-                  rebuildWidgets();
-                  Thread thread = new Thread(() -> {
-                      try {
-                          unzip(id, folder);
-                          STATE.remove(id);
-                      } catch (Exception e) {
-                          STATE.put(id, "Gagal, ulangi");
-                          System.err.println("[ParkourLive] gagal memasang map " + id + ": " + e);
-                      }
-                      Minecraft.getInstance().execute(this::rebuildWidgets);
-                  }, "parkourlive-map");
-                  thread.setDaemon(true);
-                  thread.start();
-              }
-
-              // Diekstrak ke folder sementara dulu, supaya map setengah jadi tidak muncul di daftar world
-              private static void unzip(String id, String folder) throws IOException {
-                  Path target = saves().resolve(folder);
-                  if (Files.exists(target)) throw new IOException("folder " + folder + " sudah ada");
-                  Files.createDirectories(saves());
-                  Path temp = Files.createTempDirectory(saves(), ".pl-map-");
-                  try (InputStream in = MapScreen.class.getResourceAsStream("/maps/" + id + ".zip");
-                          ZipInputStream zip = new ZipInputStream(in)) {
-                      for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                          // Folder paling luar di zip dibuang
-                          String name = entry.getName().substring(entry.getName().indexOf('/') + 1);
-                          if (name.isEmpty()) continue;
-                          Path out = temp.resolve(name).normalize();
-                          if (!out.startsWith(temp)) throw new IOException("zip tidak aman");
-                          if (entry.isDirectory()) {
-                              Files.createDirectories(out);
-                          } else {
-                              Files.createDirectories(out.getParent());
-                              Files.copy(zip, out);
-                          }
-                      }
-                  }
-                  Files.move(temp, target);
               }
 
               @Override
@@ -3140,42 +3090,14 @@ jobs:
             }
           }
           EOF
-      - name: Atur versi Minecraft ${{ matrix.mc }}
+      - name: Atur versi
         run: |
           cd parkourlive
           sed -i "s/com.mojang:minecraft:26\.2/com.mojang:minecraft:${{ matrix.mc }}/" build.gradle
           sed -i "s/fabric-loader:[0-9.]*/fabric-loader:${{ matrix.loader }}/" build.gradle
           sed -i "s/fabric-api:fabric-api:[^']*/fabric-api:fabric-api:${{ matrix.api }}/" build.gradle
-          sed -i "s/^version = .*/version = '8.0.0+mc${{ matrix.mc }}'/" build.gradle
-          sed -i 's/~26\.2/~${{ matrix.mc }}/' src/main/resources/fabric.mod.json
-          grep -E "minecraft|fabric|^version" build.gradle
-      - name: Masukkan map ke dalam mod
-        if: matrix.mc == '26.3'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p dl
-          gh release download maps -p '*.zip' -D dl || true
-          cp maps/*.zip dl/ 2>/dev/null || true
-          python3 - <<'PY'
-          import glob, os, re, shutil, sys, zipfile
-          out = 'parkourlive/src/main/resources/maps'
-          os.makedirs(out, exist_ok=True)
-          found = []
-          for path in glob.glob('dl/*.zip'):
-              names = zipfile.ZipFile(path).namelist()
-              top = names[0].split('/')[0]
-              if top + '/level.dat' not in names:
-                  sys.exit(path + ': level.dat harus ada di dalam satu folder map')
-              kind = 'spiral' if 'spiral' in top.lower() else 'paradise'
-              number = re.search(r'[23]', top)
-              ident = kind + (number.group() if number else '1')
-              shutil.copy(path, out + '/' + ident + '.zip')
-              found.append(ident)
-          if not found:
-              sys.exit('Zip map tidak ditemukan. Buat Release dengan tag maps dan lampirkan zip-nya.')
-          print('Map dimasukkan:', sorted(found))
-          PY
+          sed -i 's/"~26\.2"/">=26.2 <26.4"/' src/main/resources/fabric.mod.json
+          grep -q '>=26.2 <26.4' src/main/resources/fabric.mod.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -3209,6 +3131,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: matrix.mc == '26.2'
         with:
-          name: parkourlive-mc${{ matrix.mc }}
+          name: parkourlive-mod
           path: parkourlive/build/libs/*.jar
