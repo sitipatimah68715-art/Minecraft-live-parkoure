@@ -211,12 +211,12 @@ jobs:
               // Geseran posisi HUD: 0 level, 1 timer, 2 shield, 3 punch
               record Note(String key, String gift, String action, String name, String text, long at) { }
               static final List<Note> notes = new java.util.concurrent.CopyOnWriteArrayList<>();
-              static volatile int freezeSeconds = 5, punchPower = 3, notifSize = 100, freezeLeft;
+              static volatile int freezeSeconds = 5, punchPower = 3, punchSpeed = 3, notifSize = 100, freezeLeft;
               static volatile String topGifter = "";
               private final java.util.Map<String, Integer> totals = new java.util.HashMap<>();
               private long freezeUntil;
               private String freezePos = "";
-              private int gloveStage;
+              private int gloveStage, gloveTotal = 7;
               // Antrean nama follower baru untuk ditampilkan di layar
               static final java.util.Queue<String> follows = new java.util.concurrent.ConcurrentLinkedQueue<>();
               static volatile boolean followSound;
@@ -227,7 +227,7 @@ jobs:
               // Data LIVE selain gift: like, penonton, chat, dan penonton yang baru masuk
               static volatile int likeProgress, likeTotal, viewers;
               static volatile int likeGoal = 200;
-              static volatile boolean joinOn = true, chatShow = true, chatCommands = false, likeBar = false;
+              static volatile boolean joinOn = true, chatShow = true, chatCommands = false, likeBar = false, likeOn = true;
               static final java.util.Deque<String> chat = new java.util.concurrent.ConcurrentLinkedDeque<>();
               static final java.util.Queue<String> joins = new java.util.concurrent.ConcurrentLinkedQueue<>();
               private static final java.util.Set<String> SOURCES = java.util.Set.of("like", "chat", "share", "follow");
@@ -473,10 +473,15 @@ jobs:
               static final String[] MODEL_NAMES = {"Tinju Merah", "Panah", "Pedang", "Palu", "TNT", "Landasan", "Semangka",
                       "Slime", "Kaktus", "Tinju Emas", "Acak"};
               private static final double[][][] MODEL_PARTS = {
-                      {{-0.40, -0.32, -0.35, 0.80, 0.66, 0.70}, {-0.34, -0.27, -0.52, 0.68, 0.56, 0.17},
-                              {-0.35, 0.34, -0.28, 0.70, 0.10, 0.52}, {0.40, -0.28, -0.30, 0.22, 0.30, 0.44},
-                              {0.24, -0.28, -0.46, 0.24, 0.24, 0.18}, {-0.30, -0.27, 0.35, 0.60, 0.54, 0.14},
-                              {-0.33, -0.30, 0.49, 0.66, 0.60, 0.24}, {-0.22, -0.20, 0.73, 0.44, 0.40, 0.70}},
+                      {{-0.360, -0.300, -0.400, 0.720, 0.620, 0.700}, {-0.440, -0.220, -0.340, 0.880, 0.460, 0.580},
+                              {-0.300, 0.320, -0.320, 0.600, 0.080, 0.540}, {-0.300, -0.220, -0.480, 0.600, 0.460, 0.080},
+                              {-0.340, 0.060, -0.560, 0.155, 0.240, 0.160}, {-0.165, 0.060, -0.560, 0.155, 0.240, 0.160},
+                              {0.010, 0.060, -0.560, 0.155, 0.240, 0.160}, {0.185, 0.060, -0.560, 0.155, 0.240, 0.160},
+                              {0.440, -0.240, -0.300, 0.160, 0.280, 0.420}, {0.180, -0.300, -0.520, 0.300, 0.220, 0.220},
+                              {-0.240, 0.400, -0.240, 0.200, 0.020, 0.240}, {-0.300, -0.260, 0.300, 0.600, 0.540, 0.160},
+                              {-0.335, -0.295, 0.460, 0.670, 0.610, 0.060}, {-0.320, -0.280, 0.520, 0.640, 0.580, 0.220},
+                              {-0.330, -0.290, 0.600, 0.660, 0.600, 0.060}, {-0.160, 0.310, 0.540, 0.320, 0.020, 0.040},
+                              {-0.160, 0.310, 0.680, 0.320, 0.020, 0.040}, {-0.220, -0.200, 0.740, 0.440, 0.400, 0.700}},
                       {{-0.06, -0.06, -0.7, 0.12, 0.12, 1.4}, {-0.17, -0.17, -1.0, 0.34, 0.34, 0.3},
                               {-0.25, -0.03, 0.5, 0.5, 0.06, 0.35}, {-0.03, -0.25, 0.5, 0.06, 0.5, 0.35}},
                       {{-0.04, -0.12, -1.1, 0.08, 0.24, 1.4}, {-0.06, -0.3, 0.3, 0.12, 0.6, 0.12},
@@ -487,19 +492,30 @@ jobs:
                       {{-0.4, -0.4, -0.4, 0.8, 0.8, 0.8}},
                       {{-0.5, -0.5, -0.5, 1.0, 1.0, 1.0}},
                       {{-0.3, -0.45, -0.3, 0.6, 0.9, 0.6}},
-                      {{-0.40, -0.32, -0.35, 0.80, 0.66, 0.70}, {-0.34, -0.27, -0.52, 0.68, 0.56, 0.17},
-                              {-0.35, 0.34, -0.28, 0.70, 0.10, 0.52}, {0.40, -0.28, -0.30, 0.22, 0.30, 0.44},
-                              {0.24, -0.28, -0.46, 0.24, 0.24, 0.18}, {-0.30, -0.27, 0.35, 0.60, 0.54, 0.14},
-                              {-0.33, -0.30, 0.49, 0.66, 0.60, 0.24}, {-0.22, -0.20, 0.73, 0.44, 0.40, 0.70}}};
+                      {{-0.360, -0.300, -0.400, 0.720, 0.620, 0.700}, {-0.440, -0.220, -0.340, 0.880, 0.460, 0.580},
+                              {-0.300, 0.320, -0.320, 0.600, 0.080, 0.540}, {-0.300, -0.220, -0.480, 0.600, 0.460, 0.080},
+                              {-0.340, 0.060, -0.560, 0.155, 0.240, 0.160}, {-0.165, 0.060, -0.560, 0.155, 0.240, 0.160},
+                              {0.010, 0.060, -0.560, 0.155, 0.240, 0.160}, {0.185, 0.060, -0.560, 0.155, 0.240, 0.160},
+                              {0.440, -0.240, -0.300, 0.160, 0.280, 0.420}, {0.180, -0.300, -0.520, 0.300, 0.220, 0.220},
+                              {-0.240, 0.400, -0.240, 0.200, 0.020, 0.240}, {-0.300, -0.260, 0.300, 0.600, 0.540, 0.160},
+                              {-0.335, -0.295, 0.460, 0.670, 0.610, 0.060}, {-0.320, -0.280, 0.520, 0.640, 0.580, 0.220},
+                              {-0.330, -0.290, 0.600, 0.660, 0.600, 0.060}, {-0.160, 0.310, 0.540, 0.320, 0.020, 0.040},
+                              {-0.160, 0.310, 0.680, 0.320, 0.020, 0.040}, {-0.220, -0.200, 0.740, 0.440, 0.400, 0.700}}};
               private static final String[][] MODEL_BLOCKS = {
-                      {"red_concrete", "red_wool", "red_wool", "red_concrete", "red_wool", "black_concrete",
-                              "white_concrete", "white_terracotta"},
+                      {"red_concrete", "red_concrete", "red_wool", "red_concrete",
+                              "red_wool", "red_wool", "red_wool", "red_wool",
+                              "red_concrete", "red_wool", "pink_concrete", "red_nether_bricks",
+                              "gold_block", "white_concrete", "black_concrete", "black_concrete",
+                              "black_concrete", "white_terracotta"},
                       {"stripped_oak_log", "iron_block", "white_wool", "white_wool"},
                       {"diamond_block", "gold_block", "spruce_planks"},
                       {"iron_block", "stripped_oak_log"},
                       {"tnt"}, {"anvil"}, {"melon"}, {"slime_block"}, {"cactus"},
-                      {"gold_block", "raw_gold_block", "raw_gold_block", "gold_block", "raw_gold_block", "black_concrete",
-                              "white_concrete", "white_terracotta"}};
+                      {"gold_block", "gold_block", "raw_gold_block", "gold_block",
+                              "raw_gold_block", "raw_gold_block", "raw_gold_block", "raw_gold_block",
+                              "gold_block", "raw_gold_block", "yellow_concrete", "yellow_terracotta",
+                              "diamond_block", "white_concrete", "black_concrete", "black_concrete",
+                              "black_concrete", "white_terracotta"}};
               // Sarung tinju 3D melayang ke arah pemain, lalu pemain terlempar
               private void glove(MinecraftServer server, ServerPlayer player) {
                   if (freezeUntil > ticks) {
@@ -509,7 +525,9 @@ jobs:
                   double yaw = Math.toRadians(player.getYRot());
                   if (gloveStage == 0) {
                       punchHits--;
-                      gloveStage = 13;
+                      // Lama satu pukulan per tingkat kecepatan 1..5 (20 tick = 1 detik); 3 = normal
+                      gloveTotal = new int[] {20, 13, 7, 5, 4}[Math.max(1, Math.min(5, punchSpeed)) - 1];
+                      gloveStage = gloveTotal;
                       run(server, "kill @e[type=minecraft:block_display,tag=pl_glove]");
                       int model = punchModel == MODEL_NAMES.length - 1 ? (int) (ticks / 4 % MODEL_PARTS.length) : punchModel;
                       double[][] parts = MODEL_PARTS[Math.floorMod(model, MODEL_PARTS.length)];
@@ -517,47 +535,32 @@ jobs:
                       for (int i = 0; i < parts.length; i++) {
                           double[] p = parts[i];
                           run(server, String.format(Locale.ROOT,
-                                  "summon minecraft:block_display %.2f %.2f %.2f {Tags:[\"pl_glove\"],teleport_duration:2,brightness:{sky:15,block:15},"
+                                  "summon minecraft:block_display %.2f %.2f %.2f {Tags:[\"pl_glove\"],teleport_duration:1,brightness:{sky:15,block:15},"
                                   + "Rotation:[%.1ff,0f],block_state:{Name:\"minecraft:%s\"},transformation:{"
                                   + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                                   + "translation:[%.2ff,%.2ff,%.2ff],scale:[%.2ff,%.2ff,%.2ff]}}",
-                                  player.getX() - Math.sin(yaw) * 4 - Math.cos(yaw) * 1.1, player.getY() + 1.0,
-                                  player.getZ() + Math.cos(yaw) * 4 - Math.sin(yaw) * 1.1,
-                                  player.getYRot() + 33f, blocks[i], p[0], p[1], p[2], p[3], p[4], p[5]));
+                                  player.getX() - Math.sin(yaw) * 4, player.getY() + 1.3, player.getZ() + Math.cos(yaw) * 4,
+                                  player.getYRot() + 22f, blocks[i], p[0], p[1], p[2], p[3], p[4], p[5]));
                       }
                       return;
                   }
                   gloveStage--;
-                  if (gloveStage > 0) {
-                      double d, side, low;
-                      if (gloveStage >= 5) {
-                          // Maju 8 tick dengan gerakan halus, datang agak dari samping supaya sisi 3D terlihat
-                          double t = (12 - gloveStage) / 7.0;
-                          double e = t * t * (3 - 2 * t);
-                          d = 4.0 - 3.0 * e;
-                          side = 1.1 * (1 - e);
-                          low = 0.3 * (1 - e);
-                      } else {
-                          // Tarik mundur pelan setelah kena
-                          double r = (5 - gloveStage) / 4.0;
-                          d = 1.0 + 1.6 * r;
-                          side = 0.5 * r;
-                          low = 0.2 * r;
-                      }
-                      double turn = 18 + Math.toDegrees(Math.atan2(side, d));
+                  if (gloveStage >= 2) {
+                      double d = 1.0 + (gloveStage - 2) * 3.0 / (gloveTotal - 3);
                       run(server, String.format(Locale.ROOT,
                               "execute as @e[type=minecraft:block_display,tag=pl_glove] run tp @s %.2f %.2f %.2f %.1f 0",
-                              player.getX() - Math.sin(yaw) * d - Math.cos(yaw) * side, player.getY() + 1.3 - low,
-                              player.getZ() + Math.cos(yaw) * d - Math.sin(yaw) * side, player.getYRot() + turn));
+                              player.getX() - Math.sin(yaw) * d, player.getY() + 1.3, player.getZ() + Math.cos(yaw) * d,
+                              player.getYRot() + 22f));
                   }
-                  if (gloveStage == 5) hit(server);
+                  if (gloveStage == 2) hit(server);
                   if (gloveStage == 0) run(server, "kill @e[type=minecraft:block_display,tag=pl_glove]");
               }
+
               private void hit(MinecraftServer server) {
                   // Kekuatan 1-5 diatur dari menu; dorongan lewat kecepatan jadi tertahan tembok
                   for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                       double yaw = Math.toRadians(p.getYRot());
-                      push(p, Math.sin(yaw) * 0.3 * punchPower, 0.2 + 0.05 * punchPower, -Math.cos(yaw) * 0.3 * punchPower);
+                      push(p, Math.sin(yaw) * 0.45 * punchPower, 0.25 + 0.08 * punchPower, -Math.cos(yaw) * 0.45 * punchPower);
                   }
                   run(server, "execute at @a run particle minecraft:crit ~ ~1.2 ~ 0.5 0.5 0.5 0.6 25 force");
                   run(server, "execute at @a run particle minecraft:firework ~ ~1 ~ 0.8 0.8 0.8 0.08 12 force");
@@ -1041,6 +1044,7 @@ jobs:
                       loadGiftList();
                       freezeSeconds = get("freeze.sec").isEmpty() ? 5 : number("freeze.sec");
                       punchPower = get("punch.power").isEmpty() ? 3 : number("punch.power");
+                      punchSpeed = get("punch.speed").isEmpty() ? 3 : number("punch.speed");
                       notifSize = get("notif.size").isEmpty() ? 100 : number("notif.size");
                       for (int i = 0; i < 4; i++) {
                           hudX[i] = number("hud.x" + i);
@@ -1153,6 +1157,7 @@ jobs:
 
               private synchronized void liked(int likes, int total, String name) {
                   likeTotal = total;
+                  if (!likeOn) return;
                   likeProgress += Math.max(0, likes);
                   int times = 0;
                   while (likeProgress >= likeGoal && times++ < 5) {
@@ -1258,7 +1263,9 @@ jobs:
                   joinOn = !get("join").equals("off");
                   chatShow = !get("chat.show").equals("off");
                   chatCommands = get("chat.cmd").equals("on");
-                  likeBar = !get("ev.like").isEmpty();
+                  likeOn = !get("like.on").equals("off");
+                  if (!likeOn) likeProgress = 0;
+                  likeBar = likeOn && !get("ev.like").isEmpty();
                   likeLabel = get("like.label").isEmpty() ? "LIKE" : get("like.label");
                   likeX = number("like.x");
                   likeY = number("like.y");
@@ -2077,6 +2084,8 @@ jobs:
                           () -> ParkourLive.punchPower, v -> ParkourLive.punchPower = v, 1, 5);
                   setting(rx, y + 48, "Notif: " + ParkourLive.notifSize + "%", "notif.size", 10,
                           () -> ParkourLive.notifSize, v -> ParkourLive.notifSize = v, 50, 200);
+                  setting(rx, y + 124, "Cepat: " + ParkourLive.punchSpeed + "/5", "punch.speed", 1,
+                          () -> ParkourLive.punchSpeed, v -> ParkourLive.punchSpeed = v, 1, 5);
                   test(rx, y + 76, "Tes Punch", "punch");
                   test(rx + 76, y + 76, "Tes Freeze", "freeze");
                   test(rx, y + 100, "Tes Lempar", "lempar");
@@ -2182,6 +2191,8 @@ jobs:
                   button(rx + 96, 102, 44, "Kanan", b -> nudge("like.x", ParkourLive.likeX + 8));
                   button(rx + 46, 126, 48, "Bawah", b -> nudge("like.y", ParkourLive.likeY + 8));
                   button(x + 112, 162, 108, "Selesai", b -> onClose());
+                  button(rx, 162, 140, "Fitur Like: " + (ParkourLive.likeOn ? "ON" : "OFF"),
+                          b -> set("like.on", ParkourLive.likeOn ? "off" : "on"));
               }
 
               private void goal(int step) {
