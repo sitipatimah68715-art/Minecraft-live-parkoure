@@ -1442,7 +1442,6 @@ jobs:
                       }
                       drawShield(graphics, mc);
                       drawPunch(graphics, mc);
-                  drawQuick(graphics, mc);
                       drawReset(graphics, mc);
                       drawNotes(graphics, mc);
                       drawExtras(graphics, mc);
@@ -1451,7 +1450,7 @@ jobs:
                       Overlay.draw(graphics, mc);
                   });
                   Overlay.registerKeys();
-              // Ikon di samping level bisa disentuh saat chat atau menu pause terbuka
+              // Badge punch bisa disentuh saat chat atau menu pause terbuka
               ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                   if (!(screen instanceof net.minecraft.client.gui.screens.ChatScreen) && !(screen instanceof PauseScreen)) return;
                   net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(screen).register(
@@ -1466,58 +1465,15 @@ jobs:
                   });
               }
 
-              // Ikon pengaturan cepat: 2 baris x 3 kolom di kanan kotak level
-              private static final net.minecraft.world.item.Item[] QUICK = {
-                      Items.COMPARATOR, Items.CAKE, Items.MAP, Items.REDSTONE, Items.CLOCK, Items.PAINTING};
-              private static final String[] QUICK_NAMES = {"Menu", "Gift", "Map", "Punch", "Timer", "Gaya"};
-
-              private static int quickX(int width, int index) {
-                  return width / 2 + 92 + ParkourLive.hudX[3] + (index % 3) * 22;
-              }
-
-              private static int quickY(int index) {
-                  return 34 + ParkourLive.hudY[3] + (index / 3) * 22;
-              }
-
-              private static void drawQuick(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
-                  for (int i = 0; i < QUICK.length; i++) {
-                      int x = quickX(g.guiWidth(), i), y = quickY(i);
-                      int edge = i != 3 ? 0xFF6D7CFF : ParkourLive.punchOn ? 0xFF4DF0A8 : 0xFFFF5470;
-                      g.fill(x, y, x + 20, y + 20, edge);
-                      g.fill(x + 1, y + 1, x + 19, y + 19, 0xE0141628);
-                      g.item(stack(QUICK[i]), x + 2, y + 2);
-                  }
-                  // Nama ikon hanya muncul saat ikon bisa disentuh
-                  if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen) {
-                      for (int i = 0; i < QUICK.length; i++) {
-                          g.pose().pushMatrix();
-                          g.pose().translate(quickX(g.guiWidth(), i) + 10, quickY(i) + 14);
-                          g.pose().scale(0.5f, 0.5f);
-                          g.text(mc.font, QUICK_NAMES[i], -mc.font.width(QUICK_NAMES[i]) / 2, 0, 0xFFFFFFFF);
-                          g.pose().popMatrix();
-                      }
-                  }
-              }
-
-              private static boolean clickQuick(net.minecraft.client.gui.screens.Screen current, int width,
-                      double mouseX, double mouseY) {
-                  if (ParkourLive.hudTime.isEmpty()) return false;
-                  for (int i = 0; i < QUICK.length; i++) {
-                      int x = quickX(width, i), y = quickY(i);
-                      if (mouseX < x || mouseX >= x + 20 || mouseY < y || mouseY >= y + 20) continue;
-                      Minecraft mc = Minecraft.getInstance();
-                      int picked = i;
-                      mc.execute(() -> {
-                          if (picked == 0) mc.gui.setScreen(new SettingsScreen(null));
-                          else if (picked == 1) mc.gui.setScreen(new GiftBrowser(null));
-                          else if (picked == 2) mc.gui.setScreen(new MapScreen(null));
-                          else if (picked == 5) mc.gui.setScreen(new HudScreen(null));
-                          else ParkourLive.instance.queue(picked == 3 ? "togglepunch" : "timer");
-                      });
-                      return true;
-                  }
-                  return false;
-              }
+          // Badge PUNCH bisa disentuh untuk ON/OFF
+          private static boolean clickQuick(net.minecraft.client.gui.screens.Screen current, int width,
+                  double mouseX, double mouseY) {
+              if (ParkourLive.hudTime.isEmpty()) return false;
+              int x = width / 2 + 92 + ParkourLive.hudX[3], y = 14 + ParkourLive.hudY[3];
+              if (mouseX < x || mouseX >= x + 96 || mouseY < y || mouseY >= y + 16) return false;
+              Minecraft.getInstance().execute(() -> ParkourLive.instance.queue("togglepunch"));
+              return true;
+          }
 
               // Layar hitung mundur reset: foto gift, pengirim, angka, dan SAVE ME
               private static void drawReset(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
