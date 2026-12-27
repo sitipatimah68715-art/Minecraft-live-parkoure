@@ -38,6 +38,8 @@ jobs:
           }
 
           dependencies {
+              // Pembaca foto WEBP (format foto gift TikTok)
+              bundle 'com.twelvemonkeys.imageio:imageio-webp:3.12.0'
               bundle('com.github.jwdeveloper.TikTok-Live-Java:Client:1.11.8-Release') {
                   exclude group: 'com.google.code.gson'
                   exclude group: 'org.slf4j'
@@ -613,27 +615,34 @@ jobs:
                       if (!p.getScoreboardName().equals(crownName)) continue;
                       runAll(server, String.format(Locale.ROOT,
                               "execute as @e[type=minecraft:block_display,tag=pl_crown] run tp @s %.3f %.3f %.3f",
-                              p.getX(), p.getY() + 2.1, p.getZ()));
+                              p.getX(), p.getY() + 1.85, p.getZ()));
                   }
               }
 
               private void crown(MinecraftServer server, ServerPlayer player) {
                   crownName = player.getScoreboardName();
                   runAll(server, "kill @e[type=minecraft:block_display,tag=pl_crown]");
-                  double[][] parts = {
-                          {-0.28, 0, -0.28, 0.56, 0.12, 0.56}, {-0.28, 0.12, -0.28, 0.12, 0.18, 0.12},
-                          {0.16, 0.12, -0.28, 0.12, 0.18, 0.12}, {-0.28, 0.12, 0.16, 0.12, 0.18, 0.12},
-                          {0.16, 0.12, 0.16, 0.12, 0.18, 0.12}};
-                  for (double[] p : parts) {
-                      runAll(server, String.format(Locale.ROOT,
-                              "summon minecraft:block_display %.3f %.3f %.3f {Tags:[\"pl_crown\"],teleport_duration:1,"
-                              + "block_state:{Name:\"minecraft:gold_block\"},transformation:{"
-                              + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
-                              + "translation:[%.2ff,%.2ff,%.2ff],scale:[%.2ff,%.2ff,%.2ff]}}",
-                              player.getX(), player.getY() + 2.1, player.getZ(), p[0], p[1], p[2], p[3], p[4], p[5]));
-                  }
+              // {x, y, z, lebar, tinggi, panjang}: 4 sisi pita, 4 ujung sudut, 4 ujung tengah, 4 permata
+              double[][] parts = {
+                      {-0.30, 0, -0.30, 0.60, 0.13, 0.07}, {-0.30, 0, 0.23, 0.60, 0.13, 0.07},
+                      {-0.30, 0, -0.23, 0.07, 0.13, 0.46}, {0.23, 0, -0.23, 0.07, 0.13, 0.46},
+                      {-0.30, 0.13, -0.30, 0.10, 0.20, 0.07}, {0.20, 0.13, -0.30, 0.10, 0.20, 0.07},
+                      {-0.30, 0.13, 0.23, 0.10, 0.20, 0.07}, {0.20, 0.13, 0.23, 0.10, 0.20, 0.07},
+                      {-0.05, 0.13, -0.30, 0.10, 0.13, 0.07}, {-0.05, 0.13, 0.23, 0.10, 0.13, 0.07},
+                      {-0.30, 0.13, -0.05, 0.07, 0.13, 0.10}, {0.23, 0.13, -0.05, 0.07, 0.13, 0.10},
+                      {-0.05, 0.02, -0.33, 0.10, 0.09, 0.03}, {-0.05, 0.02, 0.30, 0.10, 0.09, 0.03},
+                      {-0.33, 0.02, -0.05, 0.03, 0.09, 0.10}, {0.30, 0.02, -0.05, 0.03, 0.09, 0.10}};
+              for (int i = 0; i < parts.length; i++) {
+                  double[] p = parts[i];
+                  String block = i < 12 ? "gold_block" : i < 14 ? "redstone_block" : "diamond_block";
+                  runAll(server, String.format(Locale.ROOT,
+                          "summon minecraft:block_display %.3f %.3f %.3f {Tags:[\"pl_crown\"],teleport_duration:1,"
+                          + "brightness:{sky:15,block:15},block_state:{Name:\"minecraft:%s\"},transformation:{"
+                          + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                          + "translation:[%.2ff,%.2ff,%.2ff],scale:[%.2ff,%.2ff,%.2ff]}}",
+                          player.getX(), player.getY() + 1.85, player.getZ(), block, p[0], p[1], p[2], p[3], p[4], p[5]));
               }
-
+          }
               private void victory(MinecraftServer server, ServerPlayer player) {
                   winCount++;
                   set("win.count", String.valueOf(winCount));
@@ -691,7 +700,17 @@ jobs:
 
               // Titik menang: bawaan di pulau atas, atau tempat yang dipilih lewat "Set Finish di sini"
               private double[] finishPoint() {
-                  return Maps.finish(mapId);
+                  // Tempat pilihan sendiri (tombol "Set Finish di sini") didahulukan
+                      String[] saved = get("finish." + mapId).split(",");
+                      if (saved.length == 3) {
+                          try {
+                              return new double[] {Double.parseDouble(saved[0]), Double.parseDouble(saved[1]),
+                                      Double.parseDouble(saved[2])};
+                          } catch (NumberFormatException ignored) {
+                              // Data rusak: pakai finish bawaan
+                          }
+                      }
+                      return Maps.finish(mapId);
               }
 
               // Pilihan manual dari menu lebih diutamakan daripada tebakan dari nama world
@@ -738,6 +757,27 @@ jobs:
                   var info = board.getPlayerScoreInfo(p, objective);
                   return info == null ? 0 : Math.max(0, Math.min(MAX, info.value()));
               }
+              // Lingkaran kuning menyala di lantai finish (dipasang ulang tiap 5 detik)
+              private void ring(MinecraftServer server, double[] p) {
+                  run(server, "kill @e[type=minecraft:block_display,tag=pl_ring]");
+                  ringPart(server, p, 2.0, 32, "yellow_concrete", 0.42, 0.30);
+                  ringPart(server, p, 1.4, 24, "gold_block", 0.38, 0.14);
+              }
+
+              private void ringPart(MinecraftServer server, double[] p, double radius, int count, String block,
+                      double length, double thick) {
+                  for (int i = 0; i < count; i++) {
+                      double a = 2 * Math.PI * i / count;
+                      double x = Math.cos(a) * radius, z = Math.sin(a) * radius;
+                      run(server, String.format(Locale.ROOT,
+                              "summon minecraft:block_display %.3f %.3f %.3f {Tags:[\"pl_ring\"],brightness:{sky:15,block:15},"
+                              + "Rotation:[%.1ff,0f],block_state:{Name:\"minecraft:%s\"},transformation:{"
+                              + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                              + "translation:[%.3ff,0f,%.3ff],scale:[%.2ff,0.10f,%.2ff]}}",
+                              p[0] + x, p[1] + 0.03, p[2] + z, Math.toDegrees(Math.atan2(-x, z)), block,
+                              -length / 2, -thick / 2, length, thick));
+                  }
+              }
               private void finish(MinecraftServer server, ServerPlayer player) {
                   // Buang tulisan finish dari posisi versi lama
                   if (ticks % 200 == 0) run(server, "kill @e[type=minecraft:text_display,tag=pl_finish2]");
@@ -746,6 +786,7 @@ jobs:
                   double[] p = finishPoint();
                   double dx = player.getX() - p[0], dy = player.getY() - p[1], dz = player.getZ() - p[2];
                   if (dx * dx + dz * dz > 6400) return;
+                  if (ticks % 100 == 0) ring(server, p);
                   if (won) {
                       // Tulisan FINISH dibuang supaya tidak menutupi layar kemenangan
                       run(server, "kill @e[type=minecraft:text_display,tag=pl_finish3]");
@@ -763,6 +804,11 @@ jobs:
                   }
                   run(server, String.format(Locale.ROOT, "particle minecraft:end_rod %.2f %.2f %.2f 0.4 1.2 0.4 0.01 6 force",
                           p[0], p[1] + 1.5, p[2]));
+                  // Dua tiang cahaya di kiri dan kanan lingkaran
+                  for (int side = -1; side <= 1; side += 2) {
+                      run(server, String.format(Locale.ROOT, "particle minecraft:end_rod %.2f %.2f %.2f 0.05 1.5 0.05 0 8 force",
+                              p[0] + 2.2 * side, p[1] + 1.6, p[2]));
+                  }
                   boolean inside = dx * dx + dz * dz < 4 && dy > -3 && dy < 4;
                   if (!inside) {
                       finishArmed = true;
@@ -778,6 +824,16 @@ jobs:
               private void perform(MinecraftServer server, ServerPlayer player, String world, String id) {
                   // Setelah aksi, tunda auto level 3 detik supaya tidak mencatat tempat hasil lemparan
                   pauseAuto = ticks + 60;
+                  if (id.equals("setfinish") || id.equals("resetfinish")) {
+                      set("finish." + mapId, id.equals("resetfinish") ? ""
+                              : String.format(Locale.ROOT, "%.2f,%.2f,%.2f", player.getX(), player.getY(), player.getZ()));
+                      // Hiasan lama dibuang; finish baru aktif setelah keluar lalu masuk lagi
+                      runAll(server, "kill @e[type=minecraft:text_display,tag=pl_finish3]");
+                      runAll(server, "kill @e[type=minecraft:block_display,tag=pl_ring]");
+                      finishArmed = false;
+                      title(server, id.equals("setfinish") ? "Finish dipasang di sini" : "Finish kembali ke awal");
+                      return;
+                  }
                   if (id.equals("togglepunch")) {
                       set("punch", punchOn ? "off" : "on");
                       punchOn = !punchOn;
@@ -2017,11 +2073,19 @@ jobs:
                   return false;
               }
 
+              // Hanya 2 foto diproses sekaligus supaya game tidak lag
+              private static final java.util.concurrent.ExecutorService WORKERS =
+                      java.util.concurrent.Executors.newFixedThreadPool(2, task -> {
+                          Thread thread = new Thread(task, "parkourlive-gambar");
+                          thread.setDaemon(true);
+                          thread.setPriority(Thread.MIN_PRIORITY);
+                          return thread;
+                      });
+
               private static void download(String key, String url) {
-                  Thread thread = new Thread(() -> {
+                  WORKERS.execute(() -> {
                       try {
-                          byte[] data = png(url);
-                          NativeImage image = NativeImage.read(new java.io.ByteArrayInputStream(data));
+                          NativeImage image = NativeImage.read(new java.io.ByteArrayInputStream(cached(url)));
                           Minecraft mc = Minecraft.getInstance();
                           mc.execute(() -> {
                               Identifier id = Identifier.fromNamespaceAndPath("parkourlive", "gift/" + count++);
@@ -2029,45 +2093,63 @@ jobs:
                               READY.put(key, new Picture(id, image.getWidth(), image.getHeight()));
                           });
                       } catch (Throwable e) {
+                          // Tidak dicoba terus-menerus supaya tidak membebani game; dicoba lagi saat game dibuka ulang
                           System.err.println("[ParkourLive] Foto gift gagal dimuat (" + key + "): " + e + " " + url);
-                          // Boleh dicoba lagi setelah 30 detik
-                          try {
-                              Thread.sleep(30000);
-                          } catch (InterruptedException ignored) {
-                              return;
-                          }
-                          REQUESTED.remove(url);
                       }
-                  }, "parkourlive-gambar");
-                  thread.setDaemon(true);
-                  thread.start();
+                  });
               }
 
-              // Minecraft hanya bisa membaca PNG, jadi format lain diubah dulu
-              private static byte[] png(String url) throws java.io.IOException {
-                  byte[] data = fetch(url);
-                  if (isPng(data)) return data;
-                  var picture = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
-                  if (picture != null) {
-                      var out = new java.io.ByteArrayOutputStream();
-                      javax.imageio.ImageIO.write(picture, "png", out);
-                      return out.toByteArray();
+              // Foto disimpan sebagai PNG 64x64 di HP, jadi cukup diunduh sekali
+              private static byte[] cached(String url) throws java.io.IOException {
+                  java.nio.file.Path folder = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()
+                          .resolve("parkourlive-foto");
+                  String name = java.util.UUID.nameUUIDFromBytes(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".png";
+                  java.nio.file.Path file = folder.resolve(name);
+                  if (java.nio.file.Files.exists(file)) {
+                      byte[] saved = java.nio.file.Files.readAllBytes(file);
+                      if (isPng(saved)) return saved;
                   }
-                  // WEBP tidak bisa dibaca Java: minta versi PNG dari server yang sama
-                      if (url.endsWith(".webp")) {
-                          String base = url.substring(0, url.length() - 5);
-                          for (String ending : new String[] {".png", ".image"}) {
-                              try {
-                                  data = fetch(base + ending);
-                                  if (isPng(data)) return data;
-                              } catch (java.io.IOException ignored) {
-                                  // Coba akhiran berikutnya
-                              }
-                          }
-                      }
-                  throw new java.io.IOException("format gambar tidak didukung");
+                  var source = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png(url)));
+                  var small = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                  var g = small.createGraphics();
+                  g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                          java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                  g.drawImage(source, 0, 0, 64, 64, null);
+                  g.dispose();
+                  var out = new java.io.ByteArrayOutputStream();
+                  javax.imageio.ImageIO.write(small, "png", out);
+                  java.nio.file.Files.createDirectories(folder);
+                  java.nio.file.Files.write(file, out.toByteArray());
+                  return out.toByteArray();
               }
 
+          // Minecraft hanya bisa membaca PNG, jadi WEBP dan JPG diubah dulu
+          private static byte[] png(String url) throws java.io.IOException {
+              if (url.endsWith(".webp")) {
+                  String base = url.substring(0, url.length() - 5);
+                  try {
+                      byte[] ready = fetch(base + ".png");
+                      if (isPng(ready)) return ready;
+                  } catch (java.io.IOException ignored) {
+                      // Server tidak punya versi PNG, ubah sendiri dari WEBP
+                  }
+              }
+              byte[] data = fetch(url);
+              if (isPng(data)) return data;
+              var picture = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
+              if (picture == null) {
+                  var reader = new com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi().createReaderInstance();
+                  try (var in = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(data))) {
+                      reader.setInput(in);
+                      picture = reader.read(0);
+                  } finally {
+                      reader.dispose();
+                  }
+              }
+              var out = new java.io.ByteArrayOutputStream();
+              javax.imageio.ImageIO.write(picture, "png", out);
+              return out.toByteArray();
+          }
               private static boolean isPng(byte[] d) {
                   return d.length > 8 && (d[0] & 0xFF) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G';
               }
@@ -2917,6 +2999,15 @@ jobs:
                   }
                   addRenderableWidget(Button.builder(Component.literal("Kembali"), b -> onClose())
                           .bounds(x, 160, 220, 20).build());
+                  // Pasang finish di posisi pemain (berlaku untuk map yang aktif)
+                  addRenderableWidget(Button.builder(Component.literal("Set Finish di sini"), b -> {
+                      ParkourLive.instance.queue("setfinish");
+                      Minecraft.getInstance().gui.setScreen(null);
+                  }).bounds(x + 224, 8, 110, 20).build());
+                  addRenderableWidget(Button.builder(Component.literal("Finish Bawaan"), b -> {
+                      ParkourLive.instance.queue("resetfinish");
+                      Minecraft.getInstance().gui.setScreen(null);
+                  }).bounds(x + 224, 32, 110, 20).build());
               }
 
               @Override
