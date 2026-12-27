@@ -1235,19 +1235,68 @@ jobs:
                   raceStart = ticks + 61;
                   runAll(server, "scoreboard players set @a level 1");
               }
+              private volatile boolean giftListFetched;
+
+              // Daftar gift + foto diambil dari TikTok tanpa perlu LIVE atau login
+              void fetchGiftList() {
+                  if (giftListFetched) return;
+                  giftListFetched = true;
+                  Thread thread = new Thread(() -> {
+                      try {
+                          var connection = java.net.URI.create("https://webcast.tiktok.com/webcast/gift/list/"
+                                  + "?aid=1988&device_platform=web_pc&app_language=en-US&webcast_language=en-US")
+                                  .toURL().openConnection();
+                          connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+                          connection.setConnectTimeout(15000);
+                          connection.setReadTimeout(15000);
+                          String body;
+                          try (var in = connection.getInputStream()) {
+                              body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                          }
+                          var gifts = com.google.gson.JsonParser.parseString(body).getAsJsonObject()
+                                  .getAsJsonObject("data").getAsJsonArray("gifts");
+                          int found = 0;
+                          for (var element : gifts) {
+                              try {
+                                  var gift = element.getAsJsonObject();
+                                  var links = gift.getAsJsonObject("image").getAsJsonArray("url_list");
+                                  String url = links.get(0).getAsString();
+                                  // Pakai versi PNG kalau tersedia
+                                  for (var link : links) {
+                                      if (link.getAsString().endsWith(".png")) url = link.getAsString();
+                                  }
+                                  giftUrls.put(gift.get("name").getAsString().trim().toLowerCase(Locale.ROOT), url);
+                                  found++;
+                              } catch (RuntimeException ignored) {
+                                  // Gift tanpa nama atau foto dilewati
+                              }
+                          }
+                          if (found == 0) giftListFetched = false;
+                          else saveGiftList();
+                          System.out.println("[ParkourLive] Daftar gift: " + found);
+                      } catch (Exception e) {
+                          giftListFetched = false;
+                          System.err.println("[ParkourLive] Daftar gift gagal diambil: " + e);
+                      }
+                  }, "parkourlive-daftar-gift");
+                  thread.setDaemon(true);
+                  thread.start();
+              }
+
               private void loadGiftList() {
                   Path file = FabricLoader.getInstance().getConfigDir().resolve("parkourlive-gifts.properties");
+                  fetchGiftList();
                   if (!Files.exists(file)) return;
                   try (var in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                       Properties all = new Properties();
                       all.load(in);
-                      for (String name : all.stringPropertyNames()) giftUrls.put(name, all.getProperty(name));
+                      for (String name : all.stringPropertyNames()) giftUrls.putIfAbsent(name, all.getProperty(name));
                   } catch (IOException e) {
                       System.err.println("[ParkourLive] Gagal membaca daftar gift: " + e.getMessage());
                   }
               }
 
-              private void saveGiftList() {
+              private synchronized void saveGiftList() {
                   Properties all = new Properties();
                   giftUrls.forEach(all::setProperty);
                   Path file = FabricLoader.getInstance().getConfigDir().resolve("parkourlive-gifts.properties");
@@ -1970,20 +2019,67 @@ jobs:
 
               private static void download(String key, String url) {
                   Thread thread = new Thread(() -> {
-                      try (var in = URI.create(url).toURL().openStream()) {
-                          NativeImage image = NativeImage.read(in);
+                      try {
+                          byte[] data = png(url);
+                          NativeImage image = NativeImage.read(new java.io.ByteArrayInputStream(data));
                           Minecraft mc = Minecraft.getInstance();
                           mc.execute(() -> {
                               Identifier id = Identifier.fromNamespaceAndPath("parkourlive", "gift/" + count++);
                               mc.getTextureManager().register(id, new DynamicTexture(id::toString, image));
                               READY.put(key, new Picture(id, image.getWidth(), image.getHeight()));
                           });
-                      } catch (Exception e) {
-                          System.err.println("[ParkourLive] Foto gift gagal dimuat: " + e);
+                      } catch (Throwable e) {
+                          System.err.println("[ParkourLive] Foto gift gagal dimuat (" + key + "): " + e + " " + url);
+                          // Boleh dicoba lagi setelah 30 detik
+                          try {
+                              Thread.sleep(30000);
+                          } catch (InterruptedException ignored) {
+                              return;
+                          }
+                          REQUESTED.remove(url);
                       }
                   }, "parkourlive-gambar");
                   thread.setDaemon(true);
                   thread.start();
+              }
+
+              // Minecraft hanya bisa membaca PNG, jadi format lain diubah dulu
+              private static byte[] png(String url) throws java.io.IOException {
+                  byte[] data = fetch(url);
+                  if (isPng(data)) return data;
+                  var picture = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
+                  if (picture != null) {
+                      var out = new java.io.ByteArrayOutputStream();
+                      javax.imageio.ImageIO.write(picture, "png", out);
+                      return out.toByteArray();
+                  }
+                  // WEBP tidak bisa dibaca Java: minta versi PNG dari server yang sama
+                      if (url.endsWith(".webp")) {
+                          String base = url.substring(0, url.length() - 5);
+                          for (String ending : new String[] {".png", ".image"}) {
+                              try {
+                                  data = fetch(base + ending);
+                                  if (isPng(data)) return data;
+                              } catch (java.io.IOException ignored) {
+                                  // Coba akhiran berikutnya
+                              }
+                          }
+                      }
+                  throw new java.io.IOException("format gambar tidak didukung");
+              }
+
+              private static boolean isPng(byte[] d) {
+                  return d.length > 8 && (d[0] & 0xFF) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G';
+              }
+
+              private static byte[] fetch(String url) throws java.io.IOException {
+                  var connection = URI.create(url).toURL().openConnection();
+                  connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+                  connection.setConnectTimeout(10000);
+                  connection.setReadTimeout(10000);
+                  try (var in = connection.getInputStream()) {
+                      return in.readAllBytes();
+                  }
               }
           }
           EOF
@@ -2235,6 +2331,7 @@ jobs:
 
               @Override
               protected void init() {
+                  ParkourLive.instance.fetchGiftList();
                   TreeSet<String> all = new TreeSet<>(ParkourLive.giftUrls.keySet());
                   for (String name : COMMON) all.add(name);
                   names.clear();
@@ -2252,7 +2349,7 @@ jobs:
                       });
                   }
                   button(x, 174, 60, "< Hal", b -> turn(-1));
-                  button(x + 64, 174, 110, "Halaman " + (page + 1) + "/" + pages, b -> { });
+                  button(x + 64, 174, 110, (page + 1) + "/" + pages + " - Foto: " + ParkourLive.giftUrls.size(), b -> { });
                   button(x + 178, 174, 60, "Hal >", b -> turn(1));
                   button(x + 242, 174, 120, "Selesai", b -> onClose());
               }
