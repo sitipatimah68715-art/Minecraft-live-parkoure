@@ -473,8 +473,10 @@ jobs:
               static final String[] MODEL_NAMES = {"Tinju Merah", "Panah", "Pedang", "Palu", "TNT", "Landasan", "Semangka",
                       "Slime", "Kaktus", "Tinju Emas", "Acak"};
               private static final double[][][] MODEL_PARTS = {
-                      {{-0.4, -0.35, -0.4, 0.8, 0.7, 0.8}, {0.4, -0.3, -0.2, 0.25, 0.3, 0.45},
-                              {-0.3, -0.27, 0.4, 0.6, 0.54, 0.25}, {-0.25, -0.22, 0.65, 0.5, 0.44, 0.7}},
+                      {{-0.40, -0.32, -0.35, 0.80, 0.66, 0.70}, {-0.34, -0.27, -0.52, 0.68, 0.56, 0.17},
+                              {-0.35, 0.34, -0.28, 0.70, 0.10, 0.52}, {0.40, -0.28, -0.30, 0.22, 0.30, 0.44},
+                              {0.24, -0.28, -0.46, 0.24, 0.24, 0.18}, {-0.30, -0.27, 0.35, 0.60, 0.54, 0.14},
+                              {-0.33, -0.30, 0.49, 0.66, 0.60, 0.24}, {-0.22, -0.20, 0.73, 0.44, 0.40, 0.70}},
                       {{-0.06, -0.06, -0.7, 0.12, 0.12, 1.4}, {-0.17, -0.17, -1.0, 0.34, 0.34, 0.3},
                               {-0.25, -0.03, 0.5, 0.5, 0.06, 0.35}, {-0.03, -0.25, 0.5, 0.06, 0.5, 0.35}},
                       {{-0.04, -0.12, -1.1, 0.08, 0.24, 1.4}, {-0.06, -0.3, 0.3, 0.12, 0.6, 0.12},
@@ -485,15 +487,19 @@ jobs:
                       {{-0.4, -0.4, -0.4, 0.8, 0.8, 0.8}},
                       {{-0.5, -0.5, -0.5, 1.0, 1.0, 1.0}},
                       {{-0.3, -0.45, -0.3, 0.6, 0.9, 0.6}},
-                      {{-0.4, -0.35, -0.4, 0.8, 0.7, 0.8}, {0.4, -0.3, -0.2, 0.25, 0.3, 0.45},
-                              {-0.25, -0.22, 0.4, 0.5, 0.44, 0.9}}};
+                      {{-0.40, -0.32, -0.35, 0.80, 0.66, 0.70}, {-0.34, -0.27, -0.52, 0.68, 0.56, 0.17},
+                              {-0.35, 0.34, -0.28, 0.70, 0.10, 0.52}, {0.40, -0.28, -0.30, 0.22, 0.30, 0.44},
+                              {0.24, -0.28, -0.46, 0.24, 0.24, 0.18}, {-0.30, -0.27, 0.35, 0.60, 0.54, 0.14},
+                              {-0.33, -0.30, 0.49, 0.66, 0.60, 0.24}, {-0.22, -0.20, 0.73, 0.44, 0.40, 0.70}}};
               private static final String[][] MODEL_BLOCKS = {
-                      {"red_concrete", "red_concrete", "white_concrete", "red_wool"},
+                      {"red_concrete", "red_wool", "red_wool", "red_concrete", "red_wool", "black_concrete",
+                              "white_concrete", "white_terracotta"},
                       {"stripped_oak_log", "iron_block", "white_wool", "white_wool"},
                       {"diamond_block", "gold_block", "spruce_planks"},
                       {"iron_block", "stripped_oak_log"},
                       {"tnt"}, {"anvil"}, {"melon"}, {"slime_block"}, {"cactus"},
-                      {"gold_block", "gold_block", "yellow_wool"}};
+                      {"gold_block", "raw_gold_block", "raw_gold_block", "gold_block", "raw_gold_block", "black_concrete",
+                              "white_concrete", "white_terracotta"}};
               // Sarung tinju 3D melayang ke arah pemain, lalu pemain terlempar
               private void glove(MinecraftServer server, ServerPlayer player) {
                   if (freezeUntil > ticks) {
@@ -503,7 +509,7 @@ jobs:
                   double yaw = Math.toRadians(player.getYRot());
                   if (gloveStage == 0) {
                       punchHits--;
-                      gloveStage = 7;
+                      gloveStage = 13;
                       run(server, "kill @e[type=minecraft:block_display,tag=pl_glove]");
                       int model = punchModel == MODEL_NAMES.length - 1 ? (int) (ticks / 4 % MODEL_PARTS.length) : punchModel;
                       double[][] parts = MODEL_PARTS[Math.floorMod(model, MODEL_PARTS.length)];
@@ -511,32 +517,47 @@ jobs:
                       for (int i = 0; i < parts.length; i++) {
                           double[] p = parts[i];
                           run(server, String.format(Locale.ROOT,
-                                  "summon minecraft:block_display %.2f %.2f %.2f {Tags:[\"pl_glove\"],teleport_duration:1,"
+                                  "summon minecraft:block_display %.2f %.2f %.2f {Tags:[\"pl_glove\"],teleport_duration:2,brightness:{sky:15,block:15},"
                                   + "Rotation:[%.1ff,0f],block_state:{Name:\"minecraft:%s\"},transformation:{"
                                   + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                                   + "translation:[%.2ff,%.2ff,%.2ff],scale:[%.2ff,%.2ff,%.2ff]}}",
-                                  player.getX() - Math.sin(yaw) * 4, player.getY() + 1.3, player.getZ() + Math.cos(yaw) * 4,
-                                  player.getYRot(), blocks[i], p[0], p[1], p[2], p[3], p[4], p[5]));
+                                  player.getX() - Math.sin(yaw) * 4 - Math.cos(yaw) * 1.1, player.getY() + 1.0,
+                                  player.getZ() + Math.cos(yaw) * 4 - Math.sin(yaw) * 1.1,
+                                  player.getYRot() + 33f, blocks[i], p[0], p[1], p[2], p[3], p[4], p[5]));
                       }
                       return;
                   }
                   gloveStage--;
-                  if (gloveStage >= 2) {
-                      double d = 1.0 + (gloveStage - 2) * 0.75;
+                  if (gloveStage > 0) {
+                      double d, side, low;
+                      if (gloveStage >= 5) {
+                          // Maju 8 tick dengan gerakan halus, datang agak dari samping supaya sisi 3D terlihat
+                          double t = (12 - gloveStage) / 7.0;
+                          double e = t * t * (3 - 2 * t);
+                          d = 4.0 - 3.0 * e;
+                          side = 1.1 * (1 - e);
+                          low = 0.3 * (1 - e);
+                      } else {
+                          // Tarik mundur pelan setelah kena
+                          double r = (5 - gloveStage) / 4.0;
+                          d = 1.0 + 1.6 * r;
+                          side = 0.5 * r;
+                          low = 0.2 * r;
+                      }
+                      double turn = 18 + Math.toDegrees(Math.atan2(side, d));
                       run(server, String.format(Locale.ROOT,
                               "execute as @e[type=minecraft:block_display,tag=pl_glove] run tp @s %.2f %.2f %.2f %.1f 0",
-                              player.getX() - Math.sin(yaw) * d, player.getY() + 1.3, player.getZ() + Math.cos(yaw) * d,
-                              player.getYRot()));
+                              player.getX() - Math.sin(yaw) * d - Math.cos(yaw) * side, player.getY() + 1.3 - low,
+                              player.getZ() + Math.cos(yaw) * d - Math.sin(yaw) * side, player.getYRot() + turn));
                   }
-                  if (gloveStage == 2) hit(server);
+                  if (gloveStage == 5) hit(server);
                   if (gloveStage == 0) run(server, "kill @e[type=minecraft:block_display,tag=pl_glove]");
               }
-
               private void hit(MinecraftServer server) {
                   // Kekuatan 1-5 diatur dari menu; dorongan lewat kecepatan jadi tertahan tembok
                   for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                       double yaw = Math.toRadians(p.getYRot());
-                      push(p, Math.sin(yaw) * 0.45 * punchPower, 0.25 + 0.08 * punchPower, -Math.cos(yaw) * 0.45 * punchPower);
+                      push(p, Math.sin(yaw) * 0.3 * punchPower, 0.2 + 0.05 * punchPower, -Math.cos(yaw) * 0.3 * punchPower);
                   }
                   run(server, "execute at @a run particle minecraft:crit ~ ~1.2 ~ 0.5 0.5 0.5 0.6 25 force");
                   run(server, "execute at @a run particle minecraft:firework ~ ~1 ~ 0.8 0.8 0.8 0.08 12 force");
@@ -1413,6 +1434,7 @@ jobs:
                           simpleTop(graphics, mc, number, time, gold);
                       }
                       drawShield(graphics, mc);
+                      drawQuick(graphics, mc);
                       drawPunch(graphics, mc);
                       drawReset(graphics, mc);
                       drawNotes(graphics, mc);
@@ -1422,6 +1444,12 @@ jobs:
                       Overlay.draw(graphics, mc);
                   });
                   Overlay.registerKeys();
+              // Ikon di samping level bisa disentuh saat chat atau menu pause terbuka
+              ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
+                  if (!(screen instanceof net.minecraft.client.gui.screens.ChatScreen) && !(screen instanceof PauseScreen)) return;
+                  net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(screen).register(
+                          (current, event) -> !clickQuick(current, width, event.x(), event.y()));
+              });
                   ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                       if (screen instanceof PauseScreen) {
                           Screens.getWidgets(screen).add(Button.builder(Component.literal("Parkour Live"),
@@ -1429,6 +1457,60 @@ jobs:
                                   .bounds(4, 4, 90, 20).build());
                       }
                   });
+              }
+
+              // Panel persegi panjang di samping level: status punch + 8 ikon pengaturan (4 x 2)
+              private static final net.minecraft.world.item.Item[] QUICK = {
+                      Items.COMPARATOR, Items.CAKE, Items.MAP, Items.REDSTONE,
+                      Items.CLOCK, Items.PAINTING, Items.BELL, Items.SPYGLASS};
+              private static final String[] QUICK_NAMES = {"Menu", "Gift", "Map", "Punch", "Timer", "Gaya", "Event", "Stream"};
+
+              private static int quickX(int width, int index) {
+                  return width / 2 + 95 + ParkourLive.hudX[3] + (index % 4) * 24;
+              }
+
+              private static int quickY(int index) {
+                  return 33 + ParkourLive.hudY[3] + (index / 4) * 24;
+              }
+
+              private static void drawQuick(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
+                  int left = quickX(g.guiWidth(), 0) - 4, top = 10 + ParkourLive.hudY[3];
+                  int right = left + 102, bottom = top + 71;
+                  g.fill(left - 1, top - 1, right + 1, bottom + 1, 0xFF6D7CFF);
+                  g.fill(left, top, right, bottom, 0xE80C0E1C);
+                  for (int i = 0; i < QUICK.length; i++) {
+                      int x = quickX(g.guiWidth(), i), y = quickY(i);
+                      int edge = i != 3 ? 0xFF3B4170 : ParkourLive.punchOn ? 0xFF4DF0A8 : 0xFFFF5470;
+                      g.fill(x, y, x + 22, y + 22, edge);
+                      g.fill(x + 1, y + 1, x + 21, y + 21, 0xFF1A1D33);
+                      g.item(stack(QUICK[i]), x + 3, y + 1);
+                      g.pose().pushMatrix();
+                      g.pose().translate(x + 11, y + 16);
+                      g.pose().scale(0.5f, 0.5f);
+                      g.text(mc.font, QUICK_NAMES[i], -mc.font.width(QUICK_NAMES[i]) / 2, 0, 0xFFFFFFFF);
+                      g.pose().popMatrix();
+                  }
+              }
+              private static boolean clickQuick(net.minecraft.client.gui.screens.Screen current, int width,
+                      double mouseX, double mouseY) {
+                  if (ParkourLive.hudTime.isEmpty()) return false;
+                  for (int i = 0; i < QUICK.length; i++) {
+                      int x = quickX(width, i), y = quickY(i);
+                      if (mouseX < x || mouseX >= x + 22 || mouseY < y || mouseY >= y + 22) continue;
+                      Minecraft mc = Minecraft.getInstance();
+                      int picked = i;
+                      mc.execute(() -> {
+                          if (picked == 0) mc.gui.setScreen(new SettingsScreen(null));
+                          else if (picked == 1) mc.gui.setScreen(new GiftBrowser(null));
+                          else if (picked == 2) mc.gui.setScreen(new MapScreen(null));
+                          else if (picked == 5) mc.gui.setScreen(new HudScreen(null));
+                          else if (picked == 6) mc.gui.setScreen(new EventScreen(null));
+                          else if (picked == 7) mc.gui.setScreen(new StreamScreen(null));
+                          else ParkourLive.instance.queue(picked == 3 ? "togglepunch" : "timer");
+                      });
+                      return true;
+                  }
+                  return false;
               }
 
               // Layar hitung mundur reset: foto gift, pengirim, angka, dan SAVE ME
@@ -1716,27 +1798,32 @@ jobs:
                   long now = System.currentTimeMillis();
                   float size = ParkourLive.notifSize / 100f;
                   int row = 0;
-                  for (int i = ParkourLive.notes.size() - 1; i >= 0 && row < 4; i--) {
+                  // Daftar ringkas: ikon kecil, nama, aksi; maksimal 3 baris
+                  for (int i = ParkourLive.notes.size() - 1; i >= 0 && row < 3; i--) {
                       if (i >= ParkourLive.notes.size()) continue;
                       ParkourLive.Note note = ParkourLive.notes.get(i);
                       long age = now - note.at();
                       if (age > 4500) continue;
-                      String name = note.name().isEmpty() ? "" : note.name() + " ";
-                      int total = 28 + mc.font.width(name + note.text());
+                      String name = note.name().isEmpty() ? "" : note.name() + "  ";
+                      int total = 20 + mc.font.width(name + note.text());
                       boolean off = note.action().equals("punchoff");
                       g.pose().pushMatrix();
-                      g.pose().translate(g.guiWidth() / 2f, g.guiHeight() - 56 - (row + 1) * 20 * size);
+                      g.pose().translate(g.guiWidth() / 2f, g.guiHeight() - 56 - (row + 1) * 14 * size);
                       g.pose().scale(size, size);
-                      int left = -total / 2, y = (int) Math.max(0, (200 - age) / 8);
-                      badge(g, left, y, total, off ? 0xFFFF5555 : 0xFFFFC020);
-                      if (!GiftImages.draw(g, note.gift(), left + 3, y, 16)) {
+                      int left = -total / 2;
+                      g.fill(left - 3, 0, left + total + 3, 12, 0x70000000);
+                      if (!GiftImages.draw(g, note.gift(), left, 0, 12)) {
                           String action = note.action();
+                          g.pose().pushMatrix();
+                          g.pose().translate(left, 0);
+                          g.pose().scale(0.75f, 0.75f);
                           g.item(stack(action.startsWith("punch") ? Items.REDSTONE : action.startsWith("naik") ? Items.EMERALD
                                   : action.startsWith("turun") ? Items.GUNPOWDER : action.equals("freeze") ? Items.SNOWBALL
-                                  : Items.NETHER_STAR), left + 3, y);
+                                  : Items.NETHER_STAR), 0, 0);
+                          g.pose().popMatrix();
                       }
-                      g.text(mc.font, name, left + 22, y + 4, 0xFFFFFF55);
-                      g.text(mc.font, note.text(), left + 22 + mc.font.width(name), y + 4, off ? 0xFFFF5555 : 0xFFFFFFFF);
+                      g.text(mc.font, name, left + 16, 2, 0xFFFFE066);
+                      g.text(mc.font, note.text(), left + 16 + mc.font.width(name), 2, off ? 0xFFFF6B6B : 0xFFFFFFFF);
                       g.pose().popMatrix();
                       row++;
                   }
@@ -1867,7 +1954,7 @@ jobs:
                   String name0 = pixel ? "PUNCH - " : "PUNCH ";
                   int color = ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555;
                   int w = mc.font.width(name0 + state) + 28;
-                  int x = width / 2 + 92 + ParkourLive.hudX[3];
+                  int x = width / 2 + 95 + ParkourLive.hudX[3];
                   int badgeY = 14 + ParkourLive.hudY[3];
                   badge(g, x, badgeY, w, color);
                   if (pixel) {
@@ -2322,7 +2409,7 @@ jobs:
                       raceBar(g, mc, level, Math.max(80, Math.min(160, height / 2 - 90)));
                       end(g);
                   }
-                  if (begin(g, 2, width - 96, 56)) {
+                  if (begin(g, 2, width - 96, 86)) {
                       String text = ParkourLive.winLabel + " " + ParkourLive.winCount + "/" + ParkourLive.winTarget;
                       int w = mc.font.width(text) + 28;
                       g.fill(0, 0, w, 20, 0xC0101018);
@@ -2461,20 +2548,64 @@ jobs:
                       bottom = Math.max(bottom, w.getY() + w.getHeight());
                   }
                   if (right == 0) return;
-                  int x = left - 10, y = Math.max(0, top - 4), x2 = right + 10, y2 = bottom + 14;
-                  g.fill(0, 0, screen.width, screen.height, 0x70000008);
-                  round(g, x - 1, y - 1, x2 - x + 2, y2 - y + 2, 0xFF2C3352);
-                  round(g, x, y, x2 - x, y2 - y, 0xF20E101A);
-                  // Garis gradasi biru ke ungu yang bergerak
-                  long now = System.currentTimeMillis();
-                  for (int i = x + 4; i < x2 - 4; i += 4) {
-                      float t = (float) (Math.sin(i / 60.0 + now / 700.0) + 1) / 2f;
-                      int color = 0xFF000000 | (int) (40 + 130 * t) << 16 | (int) (170 - 90 * t) << 8 | 0xFF;
-                      g.fill(i, y, Math.min(i + 4, x2 - 4), y + 2, color);
+                  int[] box = screen instanceof ModernScreen modern ? modern.box() : null;
+                  int x = left - 9, y = Math.max(0, top - 4), x2 = right + 9, y2 = bottom + 15;
+                  if (box != null) {
+                      x = box[0];
+                      y = box[1];
+                      x2 = box[2];
+                      y2 = box[3];
                   }
+                  g.fill(0, 0, screen.width, screen.height, 0x90050410);
+                  // Bayangan lembut berlapis
+                  for (int i = 6; i >= 2; i -= 2) round(g, x - i, y - i, x2 - x + i * 2, y2 - y + i * 2, 0x1C6A4CFF);
+                  border(g, x - 1, y - 1, x2 - x + 2, y2 - y + 2);
+                  gradient(g, x, y, x2 - x, y2 - y, 0xF4191B33, 0xF40A0B14);
                   Font font = Minecraft.getInstance().font;
-                  String credit = "PARKOUR LIVE  •  MOD ZYAN";
-                  g.text(font, credit, (x + x2 - font.width(credit)) / 2, y2 - 11, 0xFF6F7AA8);
+                  String credit = "✦ PARKOUR LIVE ✦ MOD ZYAN ✦";
+                  g.text(font, credit, (x + x2 - font.width(credit)) / 2, y2 - 11, 0xFF8C9BE0);
+                  if (box != null) {
+                      // Judul di atas, garis pemisah, dan kolom menu kiri
+                      g.fill(x + 2, y + 2, x2 - 2, y + 19, 0xFF252A55);
+                      g.fill(x + 2, y + 19, x2 - 2, y + 20, 0xFF22D3EE);
+                      g.item(ParkourLiveClient.stack(Items.COMPARATOR), x + 5, y + 2);
+                      g.text(font, "PARKOUR LIVE - MOD MENU", x + 25, y + 7, 0xFFFFFFFF);
+                      g.fill(x + 103, y + 23, x + 104, y2 - 14, 0xFF3B4170);
+                  }
+              }
+
+              // Bingkai warna pelangi biru, ungu, pink yang berputar pelan
+              private static void border(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+                  long now = System.currentTimeMillis();
+                  for (int i = 0; i < w; i += 4) {
+                      g.fill(x + i, y, x + Math.min(i + 4, w), y + 2, hue(i, now));
+                      g.fill(x + i, y + h - 2, x + Math.min(i + 4, w), y + h, hue(w - i, now));
+                  }
+                  for (int i = 0; i < h; i += 4) {
+                      g.fill(x, y + i, x + 2, y + Math.min(i + 4, h), hue(h - i, now));
+                      g.fill(x + w - 2, y + i, x + w, y + Math.min(i + 4, h), hue(i, now));
+                  }
+              }
+
+              private static int hue(int position, long now) {
+                  float t = (float) (Math.sin(position / 45.0 + now / 600.0) + 1) / 2f;
+                  return mix(0xFF22D3EE, 0xFFC04CFF, t);
+              }
+
+              private static int mix(int a, int b, float t) {
+                  int out = 0;
+                  for (int shift = 0; shift <= 24; shift += 8) {
+                      int from = a >>> shift & 255, to = b >>> shift & 255;
+                      out |= (int) (from + (to - from) * t) << shift;
+                  }
+                  return out;
+              }
+
+              private static void gradient(GuiGraphicsExtractor g, int x, int y, int w, int h, int top, int bottom) {
+                  for (int row = 0; row < h; row++) {
+                      int inset = row == 0 || row == h - 1 ? 2 : row == 1 || row == h - 2 ? 1 : 0;
+                      g.fill(x + inset, y + row, x + w - inset, y + row + 1, mix(top, bottom, row / (float) Math.max(1, h - 1)));
+                  }
               }
 
               private static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
@@ -2483,24 +2614,84 @@ jobs:
                   g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
               }
 
-              // Gambar ulang tombol dengan gaya datar; klik tetap ditangani tombol aslinya
+              // Gambar ulang tombol; klik tetap ditangani tombol aslinya
               static void skin(GuiGraphicsExtractor g, Screen screen, Font font, int mouseX, int mouseY) {
                   for (var child : screen.children()) {
+                      if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+                          int bx = box.getX(), by = box.getY(), bw = box.getWidth(), bh = box.getHeight();
+                          g.fill(bx - 1, by - 1, bx + bw + 1, by, 0xFF22D3EE);
+                          g.fill(bx - 1, by + bh, bx + bw + 1, by + bh + 1, 0xFFC04CFF);
+                          g.fill(bx - 1, by, bx, by + bh, 0xFF22D3EE);
+                          g.fill(bx + bw, by, bx + bw + 1, by + bh, 0xFFC04CFF);
+                          continue;
+                      }
                       if (!(child instanceof Button button)) continue;
                       int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
                       boolean on = button.active;
                       boolean hover = on && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
                       String text = button.getMessage().getString();
-                      int accent = text.contains("Naik") || text.contains("AKTIF") ? 0xFF3DDC84
-                              : text.contains("Turun") || text.contains("Putus") || text.contains("Nolkan") ? 0xFFFF5470
-                              : text.contains("Reset") ? 0xFFFFC247 : 0xFF4C8DFF;
-                      round(g, x, y, w, h, !on ? 0xFF3552C8 : hover ? 0xFF2A3150 : 0xFF191D2D);
-                      if (on) g.fill(x + 1, y + 4, x + 3, y + h - 4, accent);
-                      float size = Math.min(1f, (w - 8f) / Math.max(1, font.width(text)));
+                      boolean tab = text.equals("Koneksi") || text.equals("Gift") || text.equals("Level")
+                              || text.equals("Map Parkour");
+                      boolean status = !on && !tab;
+                      int top = 0xFF2A2E4C, low = 0xFF1A1D33, edge = 0xFF3B4170;
+                      if (!on && tab) {
+                          top = 0xFF22B8E6;
+                          low = 0xFF7C3AED;
+                          edge = 0xFF9BE8FF;
+                      } else if (status) {
+                          boolean bad = text.startsWith("Gagal");
+                          boolean good = text.startsWith("Terhubung") || text.startsWith("Tersambung");
+                          top = bad ? 0xFF4A1830 : good ? 0xFF123D30 : 0xFF2B2745;
+                          low = bad ? 0xFF2E0F20 : good ? 0xFF0C281F : 0xFF1C1A30;
+                          edge = bad ? 0xFFFF5470 : good ? 0xFF3DDC84 : 0xFF8C7BFF;
+                          if (text.contains("OfflineHost")) text = "Akun belum LIVE, coba lagi saat LIVE";
+                      } else if (text.equals("Sambungkan") || text.contains("Naik") || text.contains("AKTIF")) {
+                          top = 0xFF18A86B;
+                          low = 0xFF0B6B45;
+                          edge = 0xFF4DF0A8;
+                      } else if (text.equals("Putuskan") || text.contains("Turun") || text.contains("Nolkan")) {
+                          top = 0xFFD63A5C;
+                          low = 0xFF8A1F3A;
+                          edge = 0xFFFF8BA0;
+                      } else if (text.equals("Selesai") || text.equals("Kembali")) {
+                          top = 0xFF5B5FEF;
+                          low = 0xFF3B2FA8;
+                          edge = 0xFFA9ACFF;
+                      }
+                      if (hover) {
+                          round(g, x - 2, y - 2, w + 4, h + 4, 0x6622D3EE);
+                          edge = 0xFFFFFFFF;
+                      }
+                      round(g, x, y, w, h, edge);
+                      gradient(g, x + 1, y + 1, w - 2, h - 2, top, low);
+                      g.fill(x + 3, y + 2, x + w - 3, y + 3, 0x30FFFFFF);
+                      if (status) {
+                          boolean blink = System.currentTimeMillis() / 500 % 2 == 0;
+                          round(g, x + 7, y + h / 2 - 3, 6, 6, blink ? edge : 0x80FFFFFF);
+                      }
+                      var icon = w < 70 ? null : tab && text.equals("Koneksi") ? Items.ENDER_PEARL
+                          : text.equals("Level") ? Items.EXPERIENCE_BOTTLE
+                          : text.equals("Gift") ? Items.CAKE
+                          : text.contains("Timer") ? Items.CLOCK
+                          : text.contains("Pengaturan") ? Items.COMPARATOR
+                          : text.contains("Boost") ? Items.FEATHER
+                          : text.equals("Sambungkan") ? Items.ENDER_PEARL
+                              : text.equals("Putuskan") ? Items.BARRIER
+                              : text.equals("Map Parkour") ? (w >= 90 ? Items.MAP : null)
+                              : text.contains("Event") ? Items.BELL
+                              : text.contains("Gift TikTok") ? Items.CAKE
+                              : text.contains("Stream") ? Items.SPYGLASS
+                              : text.contains("Balapan") ? Items.SADDLE
+                              : text.contains("Naik") ? Items.EMERALD
+                              : text.contains("Turun") ? Items.GUNPOWDER
+                              : text.contains("Reset") ? Items.CLOCK
+                              : text.contains("Punch") ? Items.REDSTONE : null;
+                      if (icon != null) g.item(ParkourLiveClient.stack(icon), x + 5, y + (h - 16) / 2);
+                      float size = Math.min(1f, (w - (icon != null ? 46f : status ? 34f : 8f)) / Math.max(1, font.width(text)));
                       g.pose().pushMatrix();
                       g.pose().translate(x + w / 2f, y + h / 2f - 4 * size);
                       g.pose().scale(size, size);
-                      g.text(font, text, -font.width(text) / 2, 0, on ? 0xFFEAF0FF : 0xFFFFFFFF, false);
+                      g.text(font, text, -font.width(text) / 2, 0, 0xFFF4F6FF, true);
                       g.pose().popMatrix();
                   }
               }
@@ -2833,6 +3024,11 @@ jobs:
                   extra(g);
               }
 
+              // Ukuran panel tetap {x1, y1, x2, y2}; null = mengikuti tombol
+              int[] box() {
+                  return null;
+              }
+
               // Gambar tambahan di atas tombol (misalnya foto gift)
               protected void extra(GuiGraphicsExtractor g) {
               }
@@ -2882,24 +3078,35 @@ jobs:
                   this.parent = parent;
               }
 
+              // Lebar isi di kanan kolom menu
               private int panel() {
-                  return Math.min(width - 10, 320);
+                  return Math.min(width - 126, 300);
               }
 
               private int left() {
-                  return (width - panel()) / 2;
+                  return (width - panel() - 116) / 2 + 110;
+              }
+
+              private int menuTop() {
+                  return Math.max(0, (height - 204) / 2);
               }
 
               @Override
+              int[] box() {
+                  return new int[] {left() - 110, menuTop(), left() + panel() + 6, menuTop() + 204};
+              }
+              @Override
               protected void init() {
                   ParkourLive mod = ParkourLive.instance;
-                                    int w = panel();
+                  int w = panel();
                   int x = left();
+                  int side = x - 104;
+                  int y0 = menuTop();
                   String[] tabs = {"Koneksi", "Map Parkour", "Gift", "Level"};
                   int[] ids = {0, -1, 1, 2};
                   for (int i = 0; i < tabs.length; i++) {
                       int n = ids[i];
-                      button(x + i * (w / 4), 4, w / 4 - 2, tabs[i], b -> {
+                      button(side, y0 + 24 + i * 24, 94, tabs[i], b -> {
                           if (n < 0) {
                               Minecraft.getInstance().gui.setScreen(new MapScreen(this));
                               return;
@@ -2914,23 +3121,22 @@ jobs:
                   else if (tab == 1 && picking != null) picker(mod, x, w);
                   else if (tab == 1) giftTab(mod, x, w);
                   else levelTab(mod, x, w);
-                  button(x, 190, w, "Selesai", b -> onClose());
+                  button(side, y0 + 168, 94, "Selesai", b -> onClose());
               }
-
               private void connectionTab(ParkourLive mod, int x, int w) {
-                  status = button(x, 28, w, ParkourLive.status, b -> { });
+                  status = button(x, menuTop() + 28, w, ParkourLive.status, b -> { });
                   status.active = false;
                   String typed = username == null ? mod.get("username") : username.getValue();
-                  username = new EditBox(font, x, 52, w, 20, Component.literal("Username TikTok"));
+                  username = new EditBox(font, x, menuTop() + 52, w, 20, Component.literal("Username TikTok"));
                   username.setMaxLength(32);
                   username.setValue(typed);
                   addRenderableWidget(username);
-                  button(x, 76, w / 2 - 2, "Sambungkan", b -> mod.connectAs(username.getValue()));
-                  button(x + w / 2, 76, w / 2 - 2, "Putuskan", b -> mod.stopConnection());
-                  button(x, 104, w, "§dEvent LIVE (Like, Share, Chat)", b -> Minecraft.getInstance().gui.setScreen(new EventScreen(this)));
-                  button(x, 128, w, "§bSemua Gift TikTok", b -> Minecraft.getInstance().gui.setScreen(new GiftBrowser(this)));
-                  button(x, 152, w / 2 - 2, "§eFitur Stream", b -> Minecraft.getInstance().gui.setScreen(new StreamScreen(this)));
-                  button(x + w / 2, 152, w / 2 - 2, "Balapan: " + (ParkourLive.raceOn ? "§aON" : "§7OFF"), b -> {
+                  button(x, menuTop() + 76, w / 2 - 2, "Sambungkan", b -> mod.connectAs(username.getValue()));
+                  button(x + w / 2, menuTop() + 76, w / 2 - 2, "Putuskan", b -> mod.stopConnection());
+                  button(x, menuTop() + 104, w, "§dEvent LIVE (Like, Share, Chat)", b -> Minecraft.getInstance().gui.setScreen(new EventScreen(this)));
+                  button(x, menuTop() + 128, w, "§bSemua Gift TikTok", b -> Minecraft.getInstance().gui.setScreen(new GiftBrowser(this)));
+                  button(x, menuTop() + 152, w / 2 - 2, "§eFitur Stream", b -> Minecraft.getInstance().gui.setScreen(new StreamScreen(this)));
+                  button(x + w / 2, menuTop() + 152, w / 2 - 2, "Balapan: " + (ParkourLive.raceOn ? "§aON" : "§7OFF"), b -> {
                       ParkourLive.raceOn = !ParkourLive.raceOn;
                       if (ParkourLive.raceOn) ParkourLive.adminQueue.add("race");
                       rebuildWidgets();
@@ -2939,11 +3145,11 @@ jobs:
 
               private void giftTab(ParkourLive mod, int x, int w) {
                   String typed = giftName == null ? "" : giftName.getValue();
-                  giftName = new EditBox(font, x, 28, w - 82, 20, Component.literal("Nama gift"));
+                  giftName = new EditBox(font, x, menuTop() + 28, w - 82, 20, Component.literal("Nama gift"));
                   giftName.setMaxLength(40);
                   giftName.setValue(typed);
                   addRenderableWidget(giftName);
-                  button(x + w - 80, 28, 80, "+ Tambah", b -> {
+                  button(x + w - 80, menuTop() + 28, 80, "+ Tambah", b -> {
                       String typedName = giftName.getValue().trim().toLowerCase(java.util.Locale.ROOT);
                       String name = typedName.equals("mawar") ? "rose" : typedName;
                       if (name.isEmpty()) {
@@ -2963,7 +3169,7 @@ jobs:
                   for (int i = 0; i < ROWS && page * ROWS + i < gifts.size(); i++) {
                       String gift = gifts.get(page * ROWS + i);
                       String key = "gift." + gift;
-                      int y = 52 + i * 22;
+                      int y = menuTop() + 52 + i * 22;
                       int action = w - 20 - 90 - 20 - 20 - 32 - 20;
                       button(x + 20, y, 88, gift, b -> {
                           picking = gift;
@@ -2978,12 +3184,12 @@ jobs:
                           rebuildWidgets();
                       });
                   }
-                  button(x, 164, 60, "< Hal", b -> {
+                  button(x, menuTop() + 164, 60, "< Hal", b -> {
                       page--;
                       rebuildWidgets();
                   });
-                  button(x + 62, 164, w - 124, "Halaman " + (page + 1) + "/" + pages, b -> { }).active = false;
-                  button(x + w - 60, 164, 60, "Hal >", b -> {
+                  button(x + 62, menuTop() + 164, w - 124, "Halaman " + (page + 1) + "/" + pages, b -> { }).active = false;
+                  button(x + w - 60, menuTop() + 164, 60, "Hal >", b -> {
                       page++;
                       rebuildWidgets();
                   });
@@ -2992,7 +3198,7 @@ jobs:
               private void picker(ParkourLive mod, int x, int w) {
                   for (int i = 0; i < PRESETS.length; i++) {
                       String name = PRESETS[i];
-                      button(x + (i % 3) * (w / 3), 28 + (i / 3) * 20, w / 3 - 2, name, b -> {
+                      button(x + (i % 3) * (w / 3), menuTop() + 28 + (i / 3) * 20, w / 3 - 2, name, b -> {
                           String effect = picking.isEmpty() ? "punch" : mod.get("gift." + picking);
                           if (!picking.isEmpty()) mod.removeGift(picking);
                           mod.set("gift." + name, effect);
@@ -3010,12 +3216,12 @@ jobs:
                       String id = ids[i];
                       String color = id.startsWith("naik") ? "§a" : id.startsWith("turun") ? "§c"
                               : id.startsWith("reset") || id.equals("instan") ? "§e" : "§f";
-                          button(x + (i % 2) * half, 28 + (i / 2) * 24, half - 2, color + Actions.ALL[Actions.index(id)][1],
+                          button(x + (i % 2) * half, menuTop() + 28 + (i / 2) * 24, half - 2, color + Actions.ALL[Actions.index(id)][1],
                               b -> run(mod, id));
                   }
-                  button(x, 124, w, "Stop / Lanjut Timer", b -> run(mod, "timer"));
-                  button(x, 148, w, "Punch: " + (ParkourLive.punchOn ? "ON" : "OFF"), b -> run(mod, "togglepunch"));
-                  button(x, 170, w, "Pengaturan & Gaya UI", b -> Minecraft.getInstance().gui.setScreen(new HudScreen(this)));
+                  button(x, menuTop() + 124, w, "Stop / Lanjut Timer", b -> run(mod, "timer"));
+                  button(x, menuTop() + 148, w, "Punch: " + (ParkourLive.punchOn ? "ON" : "OFF"), b -> run(mod, "togglepunch"));
+                  button(x, menuTop() + 170, w, "Pengaturan & Gaya UI", b -> Minecraft.getInstance().gui.setScreen(new HudScreen(this)));
               }
 
               private void change(ParkourLive mod, String key, int step) {
@@ -3044,7 +3250,7 @@ jobs:
                   int x = left(), w = panel();
                   if (picking != null) {
                       for (int i = 0; i < PRESETS.length; i++) {
-                          GiftImages.draw(g, PRESETS[i], x + (i % 3) * (w / 3) + 2, 30 + (i / 3) * 20 + slide, 16);
+                          GiftImages.draw(g, PRESETS[i], x + (i % 3) * (w / 3) + 2, menuTop() + 30 + (i / 3) * 20 + slide, 16);
                       }
                       return;
                   }
@@ -3052,7 +3258,7 @@ jobs:
                   List<String> gifts = mod.gifts();
                   for (int i = 0; i < ROWS && page * ROWS + i < gifts.size(); i++) {
                       String gift = gifts.get(page * ROWS + i);
-                      int y = 54 + i * 22 + slide;
+                      int y = menuTop() + 54 + i * 22 + slide;
                       if (GiftImages.draw(g, gift, x + 1, y, 16)) continue;
                       String action = mod.get("gift." + gift);
                       g.item(ParkourLiveClient.stack(action.startsWith("naik") ? net.minecraft.world.item.Items.EMERALD
