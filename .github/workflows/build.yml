@@ -1441,8 +1441,8 @@ jobs:
                           simpleTop(graphics, mc, number, time, gold);
                       }
                       drawShield(graphics, mc);
-                      drawQuick(graphics, mc);
                       drawPunch(graphics, mc);
+                  drawQuick(graphics, mc);
                       drawReset(graphics, mc);
                       drawNotes(graphics, mc);
                       drawExtras(graphics, mc);
@@ -1466,44 +1466,45 @@ jobs:
                   });
               }
 
-              // Panel persegi panjang di samping level: status punch + 8 ikon pengaturan (4 x 2)
+              // Ikon pengaturan cepat: 2 baris x 3 kolom di kanan kotak level
               private static final net.minecraft.world.item.Item[] QUICK = {
-                      Items.COMPARATOR, Items.CAKE, Items.MAP, Items.REDSTONE,
-                      Items.CLOCK, Items.PAINTING, Items.BELL, Items.SPYGLASS};
-              private static final String[] QUICK_NAMES = {"Menu", "Gift", "Map", "Punch", "Timer", "Gaya", "Event", "Stream"};
+                      Items.COMPARATOR, Items.CAKE, Items.MAP, Items.REDSTONE, Items.CLOCK, Items.PAINTING};
+              private static final String[] QUICK_NAMES = {"Menu", "Gift", "Map", "Punch", "Timer", "Gaya"};
 
               private static int quickX(int width, int index) {
-                  return width / 2 + 95 + ParkourLive.hudX[3] + (index % 4) * 24;
+                  return width / 2 + 92 + ParkourLive.hudX[3] + (index % 3) * 22;
               }
 
               private static int quickY(int index) {
-                  return 33 + ParkourLive.hudY[3] + (index / 4) * 24;
+                  return 34 + ParkourLive.hudY[3] + (index / 3) * 22;
               }
 
               private static void drawQuick(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
-                  int left = quickX(g.guiWidth(), 0) - 4, top = 10 + ParkourLive.hudY[3];
-                  int right = left + 102, bottom = top + 71;
-                  g.fill(left - 1, top - 1, right + 1, bottom + 1, 0xFF6D7CFF);
-                  g.fill(left, top, right, bottom, 0xE80C0E1C);
                   for (int i = 0; i < QUICK.length; i++) {
                       int x = quickX(g.guiWidth(), i), y = quickY(i);
-                      int edge = i != 3 ? 0xFF3B4170 : ParkourLive.punchOn ? 0xFF4DF0A8 : 0xFFFF5470;
-                      g.fill(x, y, x + 22, y + 22, edge);
-                      g.fill(x + 1, y + 1, x + 21, y + 21, 0xFF1A1D33);
-                      g.item(stack(QUICK[i]), x + 3, y + 1);
-                      g.pose().pushMatrix();
-                      g.pose().translate(x + 11, y + 16);
-                      g.pose().scale(0.5f, 0.5f);
-                      g.text(mc.font, QUICK_NAMES[i], -mc.font.width(QUICK_NAMES[i]) / 2, 0, 0xFFFFFFFF);
-                      g.pose().popMatrix();
+                      int edge = i != 3 ? 0xFF6D7CFF : ParkourLive.punchOn ? 0xFF4DF0A8 : 0xFFFF5470;
+                      g.fill(x, y, x + 20, y + 20, edge);
+                      g.fill(x + 1, y + 1, x + 19, y + 19, 0xE0141628);
+                      g.item(stack(QUICK[i]), x + 2, y + 2);
+                  }
+                  // Nama ikon hanya muncul saat ikon bisa disentuh
+                  if (mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen) {
+                      for (int i = 0; i < QUICK.length; i++) {
+                          g.pose().pushMatrix();
+                          g.pose().translate(quickX(g.guiWidth(), i) + 10, quickY(i) + 14);
+                          g.pose().scale(0.5f, 0.5f);
+                          g.text(mc.font, QUICK_NAMES[i], -mc.font.width(QUICK_NAMES[i]) / 2, 0, 0xFFFFFFFF);
+                          g.pose().popMatrix();
+                      }
                   }
               }
+
               private static boolean clickQuick(net.minecraft.client.gui.screens.Screen current, int width,
                       double mouseX, double mouseY) {
                   if (ParkourLive.hudTime.isEmpty()) return false;
                   for (int i = 0; i < QUICK.length; i++) {
                       int x = quickX(width, i), y = quickY(i);
-                      if (mouseX < x || mouseX >= x + 22 || mouseY < y || mouseY >= y + 22) continue;
+                      if (mouseX < x || mouseX >= x + 20 || mouseY < y || mouseY >= y + 20) continue;
                       Minecraft mc = Minecraft.getInstance();
                       int picked = i;
                       mc.execute(() -> {
@@ -1511,8 +1512,6 @@ jobs:
                           else if (picked == 1) mc.gui.setScreen(new GiftBrowser(null));
                           else if (picked == 2) mc.gui.setScreen(new MapScreen(null));
                           else if (picked == 5) mc.gui.setScreen(new HudScreen(null));
-                          else if (picked == 6) mc.gui.setScreen(new EventScreen(null));
-                          else if (picked == 7) mc.gui.setScreen(new StreamScreen(null));
                           else ParkourLive.instance.queue(picked == 3 ? "togglepunch" : "timer");
                       });
                       return true;
@@ -1961,7 +1960,7 @@ jobs:
                   String name0 = pixel ? "PUNCH - " : "PUNCH ";
                   int color = ParkourLive.punchOn ? 0xFF55FF55 : 0xFFFF5555;
                   int w = mc.font.width(name0 + state) + 28;
-                  int x = width / 2 + 95 + ParkourLive.hudX[3];
+                  int x = width / 2 + 92 + ParkourLive.hudX[3];
                   int badgeY = 14 + ParkourLive.hudY[3];
                   badge(g, x, badgeY, w, color);
                   if (pixel) {
@@ -2420,7 +2419,7 @@ jobs:
                       raceBar(g, mc, level, Math.max(80, Math.min(160, height / 2 - 90)));
                       end(g);
                   }
-                  if (begin(g, 2, width - 96, 86)) {
+                  if (begin(g, 2, width - 96, 56)) {
                       String text = ParkourLive.winLabel + " " + ParkourLive.winCount + "/" + ParkourLive.winTarget;
                       int w = mc.font.width(text) + 28;
                       g.fill(0, 0, w, 20, 0xC0101018);
