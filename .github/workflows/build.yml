@@ -20,7 +20,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '8.6.2'
+          version = '8.6.3'
           group = 'com.parkourlive'
 
           repositories {
@@ -509,7 +509,8 @@ jobs:
                   {"Kacamata Hitam", "model", "kacamata"},
                   {"Jetpack", "model", "jetpack"}};
               static volatile int cosmetic;
-              static volatile int[] cosmeticIds = {};
+              static volatile int[] cosmeticIds = {}, crownIds = {};
+              static volatile String crownOwner = "";
               private int wornCosmetic;
 
               private void cosmetic(MinecraftServer server, ServerPlayer player) {
@@ -806,16 +807,22 @@ jobs:
                       {-0.30, 0.13, -0.05, 0.07, 0.13, 0.10}, {0.23, 0.13, -0.05, 0.07, 0.13, 0.10},
                       {-0.05, 0.02, -0.33, 0.10, 0.09, 0.03}, {-0.05, 0.02, 0.30, 0.10, 0.09, 0.03},
                       {-0.33, 0.02, -0.05, 0.03, 0.09, 0.10}, {0.30, 0.02, -0.05, 0.03, 0.09, 0.10}};
+              var area = player.getBoundingBox().inflate(8);
+              var before = new java.util.HashSet<Integer>();
+              for (var e : player.level().getEntitiesOfClass(net.minecraft.world.entity.Display.BlockDisplay.class, area)) before.add(e.getId());
               for (int i = 0; i < parts.length; i++) {
                   double[] p = parts[i];
                   String block = i < 12 ? "gold_block" : i < 14 ? "redstone_block" : "diamond_block";
                   runAll(server, String.format(Locale.ROOT,
-                          "summon minecraft:block_display %.3f %.3f %.3f {Tags:[\"pl_crown\"],teleport_duration:1,"
+                          "summon minecraft:block_display %.3f %.3f %.3f {Tags:[\"pl_crown\"],teleport_duration:0,"
                           + "brightness:{sky:15,block:15},block_state:{Name:\"minecraft:%s\"},transformation:{"
                           + "left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                           + "translation:[%.2ff,%.2ff,%.2ff],scale:[%.2ff,%.2ff,%.2ff]}}",
                           player.getX(), player.getY() + 1.85, player.getZ(), block, p[0], p[1], p[2], p[3], p[4], p[5]));
               }
+              crownOwner = crownName;
+              crownIds = player.level().getEntitiesOfClass(net.minecraft.world.entity.Display.BlockDisplay.class, area).stream()
+                      .mapToInt(e -> e.getId()).filter(id -> !before.contains(id)).toArray();
           }
               private void victory(MinecraftServer server, ServerPlayer player) {
                   winCount++;
@@ -2848,20 +2855,28 @@ jobs:
               private static long levelAt, winSeen;
               private static CameraType oldCamera;
 
-              // Model kosmetik ditempel ke pemain di client supaya tidak tertinggal
+              // Model kosmetik dan mahkota ditempel ke pemain di client supaya tidak tertinggal
               private static void follow(Minecraft mc) {
-                  var p = mc.player;
-                  if (p == null) return;
-                  for (int id : ParkourLive.cosmeticIds) {
-                      var e = mc.level.getEntity(id);
-                      if (e == null) continue;
-                      e.setPos(p.getX(), p.getY(), p.getZ());
-                      e.xo = p.xo;
-                      e.yo = p.yo;
-                      e.zo = p.zo;
-                      e.xOld = p.xOld;
-                      e.yOld = p.yOld;
-                      e.zOld = p.zOld;
+                  if (mc.player != null) {
+                      for (int id : ParkourLive.cosmeticIds) place(mc.level.getEntity(id), mc.player, 0, true);
+                  }
+                  for (var p : mc.level.players()) {
+                      if (!p.getScoreboardName().equals(ParkourLive.crownOwner)) continue;
+                      for (int id : ParkourLive.crownIds) place(mc.level.getEntity(id), p, 1.85, false);
+                  }
+              }
+
+              private static void place(net.minecraft.world.entity.Entity e, net.minecraft.world.entity.player.Player p,
+                      double up, boolean turn) {
+                  if (e == null) return;
+                  e.setPos(p.getX(), p.getY() + up, p.getZ());
+                  e.xo = p.xo;
+                  e.yo = p.yo + up;
+                  e.zo = p.zo;
+                  e.xOld = p.xOld;
+                  e.yOld = p.yOld + up;
+                  e.zOld = p.zOld;
+                  if (turn) {
                       e.setYRot(p.getYRot());
                       e.yRotO = p.yRotO;
                   }
@@ -3961,7 +3976,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "8.6.2",
+            "version": "8.6.3",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
