@@ -20,7 +20,7 @@ jobs:
               id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
           }
 
-          version = '8.3.0'
+          version = '8.6.2'
           group = 'com.parkourlive'
 
           repositories {
@@ -402,7 +402,7 @@ jobs:
                           }
                           if (part[0].equals("none")) {
                               note("none " + sender + " " + part[1], part[1], "none", sender,
-                                      part[1].toUpperCase(Locale.ROOT) + (count > 1 ? " " + roman(Math.min(count, 3)) : ""));
+                                      part[1].toUpperCase(Locale.ROOT) + " ×" + noneCombo(sender + " " + part[1], count));
                               score(sender, count);
                           } else {
                           if (punch && !punchOn && part.length >= 3) {
@@ -442,6 +442,7 @@ jobs:
                       }
                   }
                   glove(server, player);
+                  cosmetic(server, player);
                   if (ticks % 10 == 0) finish(server, player);
                   if (ticks % 2 == 0) {
                       long t = (pausedAt >= 0 ? pausedAt : ticks) - startTick;
@@ -472,9 +473,178 @@ jobs:
                   popupName = sender;
                   String label = Actions.ALL[Actions.index(action)][1].toUpperCase(Locale.ROOT);
                   // Angka di notifikasi berhenti di III
-                  popupText = label + (streak > 1 ? " " + roman(Math.min(streak, 3)) : "");
+                  popupText = label + " ×" + streak;
                   popupAt = System.currentTimeMillis();
                   note(key, popupGift, action, sender, popupText);
+              }
+
+              private int noneCombo(String key, int count) {
+                  streak = key.equals(streakKey) && ticks - streakTick < 100 ? streak + count : count;
+                  streakKey = key;
+                  streakTick = ticks;
+                  return streak;
+              }
+
+              // Kosmetik: nama, slot armor ("" = partikel), item
+              static final String[][] COSMETICS = {{"Tidak ada", "", ""},
+                      {"Mahkota", "head", "golden_helmet"},
+                      {"Kepala Naga", "head", "dragon_head"},
+                      {"Sayap", "chest", "elytra[!minecraft:glider]"},
+                      {"Jubah Merah", "chest", "leather_chestplate[minecraft:dyed_color=16711680]"},
+                      {"Aura", "", "end_rod"},
+                  {"Kepala Creeper", "head", "creeper_head"},
+                  {"Tengkorak Wither", "head", "wither_skeleton_skull"},
+                  {"Helm Berlian", "head", "diamond_helmet"},
+                  {"Baju Netherite", "chest", "netherite_chestplate"},
+                  {"Hati", "", "heart"},
+                  {"Api", "", "flame"},
+                  {"Nada", "", "note"},
+                  {"Topi Penyihir", "model", "penyihir"},
+                  {"Topi Pesulap", "model", "pesulap"},
+                  {"Topi Santa", "model", "santa"},
+                  {"Sayap Naga", "model", "naga"},
+                  {"Sayap Putih", "model", "putih"},
+                  {"Lingkaran Malaikat", "model", "halo"},
+                  {"Tanduk Iblis", "model", "tanduk"},
+                  {"Kacamata Hitam", "model", "kacamata"},
+                  {"Jetpack", "model", "jetpack"}};
+              static volatile int cosmetic;
+              static volatile int[] cosmeticIds = {};
+              private int wornCosmetic;
+
+              private void cosmetic(MinecraftServer server, ServerPlayer player) {
+                  int now = Math.floorMod(cosmetic, COSMETICS.length);
+                  boolean changed = now != wornCosmetic;
+                  if (changed) {
+                      String old = COSMETICS[wornCosmetic][1];
+                      if (old.equals("head") || old.equals("chest")) run(server, "item replace entity @a armor." + old + " with minecraft:air");
+                      wornCosmetic = now;
+                  }
+                  String slot = COSMETICS[now][1];
+                  if ((slot.equals("head") || slot.equals("chest")) && (changed || ticks % 40 == 0)) {
+                      run(server, "item replace entity @a armor." + slot + " with minecraft:" + COSMETICS[now][2]);
+                  }
+                  // Model blok dibersihkan saat ganti kosmetik dan saat dunia baru dibuka
+                  if (changed || ticks == 45) runAll(server, "kill @e[type=minecraft:block_display,tag=pl_cos]");
+                  if (slot.equals("model")) model(server, player, COSMETICS[now][2], changed || cosmeticIds.length == 0
+                          || player.level().getEntity(cosmeticIds[0]) == null);
+                  else cosmeticIds = new int[0];
+                  if (slot.isEmpty() && !COSMETICS[now][2].isEmpty() && ticks % 4 == 0) {
+                      run(server, "execute at @a run particle minecraft:" + COSMETICS[now][2]
+                          + " ~ ~2.3 ~ 0.25 0.02 0.25 0 3 normal");
+                  }
+              }
+
+              // Topi, sayap, dan aksesori dari blok yang mengikuti pemain
+              private void model(MinecraftServer server, ServerPlayer player, String key, boolean rebuild) {
+                  String at = String.format(Locale.ROOT, "%.3f %.3f %.3f", player.getX(), player.getY(), player.getZ());
+                  float yaw = player.getYRot();
+                  if (rebuild) {
+                      runAll(server, "kill @e[type=minecraft:block_display,tag=pl_cos]");
+                      var area = player.getBoundingBox().inflate(8);
+                      var before = new java.util.HashSet<Integer>();
+                      for (var e : player.level().getEntitiesOfClass(net.minecraft.world.entity.Display.BlockDisplay.class, area)) before.add(e.getId());
+                      for (String part : parts(key)) {
+                          String[] p = part.split(" ");
+                          runAll(server, "summon minecraft:block_display " + at + " {Tags:[\"pl_cos\"],teleport_duration:0,"
+                                  + "brightness:{sky:15,block:15},Rotation:[" + yaw + "f,0f],block_state:{Name:\"minecraft:" + p[0]
+                                  + "\"},transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:["
+                                  + p[1] + "f," + p[2] + "f," + p[3] + "f],scale:[" + p[4] + "f," + p[5] + "f," + p[6] + "f]}}");
+                      }
+                      cosmeticIds = player.level().getEntitiesOfClass(net.minecraft.world.entity.Display.BlockDisplay.class, area).stream()
+                              .mapToInt(e -> e.getId()).filter(id -> !before.contains(id)).toArray();
+                  }
+                  runAll(server, "execute as @e[type=minecraft:block_display,tag=pl_cos] run tp @s " + at + " " + yaw + " 0");
+              }
+
+              private static String[] parts(String key) {
+                  return switch (key) {
+                          case "penyihir" -> new String[] {
+                                  "black_concrete -0.48 1.86 -0.48 0.96 0.06 0.96",
+                                  "gold_block -0.29 1.92 -0.29 0.58 0.10 0.58",
+                                  "purple_concrete -0.26 2.02 -0.26 0.52 0.18 0.52",
+                                  "purple_concrete -0.18 2.20 -0.18 0.36 0.18 0.36",
+                                  "purple_concrete -0.11 2.38 -0.11 0.22 0.16 0.22",
+                                  "purple_concrete -0.06 2.50 -0.20 0.12 0.12 0.18"};
+                          case "pesulap" -> new String[] {
+                                  "black_concrete -0.40 1.88 -0.40 0.80 0.05 0.80",
+                                  "red_concrete -0.27 1.93 -0.27 0.54 0.09 0.54",
+                                  "black_concrete -0.26 2.02 -0.26 0.52 0.34 0.52"};
+                          case "santa" -> new String[] {
+                                  "white_wool -0.29 1.86 -0.29 0.58 0.10 0.58",
+                                  "red_concrete -0.25 1.96 -0.25 0.50 0.14 0.50",
+                                  "red_concrete -0.18 2.10 -0.18 0.36 0.14 0.36",
+                                  "red_concrete -0.09 2.20 -0.28 0.18 0.14 0.22",
+                                  "white_wool -0.09 2.10 -0.40 0.18 0.18 0.16"};
+                          case "naga" -> new String[] {
+                                  "black_concrete 0.10 1.30 -0.30 0.25 0.09 0.07",
+                                  "black_concrete -0.35 1.30 -0.30 0.25 0.09 0.07",
+                                  "purple_concrete 0.10 0.75 -0.29 0.23 0.55 0.04",
+                                  "purple_concrete -0.33 0.75 -0.29 0.23 0.55 0.04",
+                                  "black_concrete 0.34 1.46 -0.34 0.25 0.09 0.07",
+                                  "black_concrete -0.59 1.46 -0.34 0.25 0.09 0.07",
+                                  "purple_concrete 0.34 0.76 -0.33 0.23 0.70 0.04",
+                                  "purple_concrete -0.57 0.76 -0.33 0.23 0.70 0.04",
+                                  "black_concrete 0.58 1.62 -0.38 0.25 0.09 0.07",
+                                  "black_concrete -0.83 1.62 -0.38 0.25 0.09 0.07",
+                                  "purple_concrete 0.58 0.77 -0.37 0.23 0.85 0.04",
+                                  "purple_concrete -0.81 0.77 -0.37 0.23 0.85 0.04",
+                                  "black_concrete 0.82 1.68 -0.42 0.25 0.09 0.07",
+                                  "black_concrete -1.07 1.68 -0.42 0.25 0.09 0.07",
+                                  "purple_concrete 0.82 1.08 -0.41 0.23 0.60 0.04",
+                                  "purple_concrete -1.05 1.08 -0.41 0.23 0.60 0.04",
+                                  "black_concrete 1.06 1.56 -0.46 0.25 0.09 0.07",
+                                  "black_concrete -1.31 1.56 -0.46 0.25 0.09 0.07",
+                                  "purple_concrete 1.06 0.81 -0.45 0.23 0.75 0.04",
+                                  "purple_concrete -1.29 0.81 -0.45 0.23 0.75 0.04"};
+                          case "putih" -> new String[] {
+                                  "quartz_block 0.10 1.30 -0.30 0.25 0.09 0.07",
+                                  "quartz_block -0.35 1.30 -0.30 0.25 0.09 0.07",
+                                  "white_wool 0.10 0.85 -0.29 0.23 0.45 0.04",
+                                  "white_wool -0.33 0.85 -0.29 0.23 0.45 0.04",
+                                  "quartz_block 0.34 1.45 -0.34 0.25 0.09 0.07",
+                                  "quartz_block -0.59 1.45 -0.34 0.25 0.09 0.07",
+                                  "white_wool 0.34 0.83 -0.33 0.23 0.62 0.04",
+                                  "white_wool -0.57 0.83 -0.33 0.23 0.62 0.04",
+                                  "quartz_block 0.58 1.58 -0.38 0.25 0.09 0.07",
+                                  "quartz_block -0.83 1.58 -0.38 0.25 0.09 0.07",
+                                  "white_wool 0.58 0.80 -0.37 0.23 0.78 0.04",
+                                  "white_wool -0.81 0.80 -0.37 0.23 0.78 0.04",
+                                  "quartz_block 0.82 1.62 -0.42 0.25 0.09 0.07",
+                                  "quartz_block -1.07 1.62 -0.42 0.25 0.09 0.07",
+                                  "white_wool 0.82 0.74 -0.41 0.23 0.88 0.04",
+                                  "white_wool -1.05 0.74 -0.41 0.23 0.88 0.04",
+                                  "quartz_block 1.06 1.54 -0.46 0.25 0.09 0.07",
+                                  "quartz_block -1.31 1.54 -0.46 0.25 0.09 0.07",
+                                  "white_wool 1.06 0.94 -0.45 0.23 0.60 0.04",
+                                  "white_wool -1.29 0.94 -0.45 0.23 0.60 0.04"};
+                          case "halo" -> new String[] {
+                                  "gold_block -0.28 2.15 0.22 0.56 0.05 0.07",
+                                  "gold_block -0.28 2.15 -0.29 0.56 0.05 0.07",
+                                  "gold_block 0.21 2.15 -0.22 0.07 0.05 0.44",
+                                  "gold_block -0.28 2.15 -0.22 0.07 0.05 0.44"};
+                          case "tanduk" -> new String[] {
+                                  "red_concrete 0.14 1.88 0.02 0.12 0.14 0.12",
+                                  "red_concrete -0.26 1.88 0.02 0.12 0.14 0.12",
+                                  "red_concrete 0.22 2.00 0.04 0.09 0.12 0.09",
+                                  "red_concrete -0.31 2.00 0.04 0.09 0.12 0.09",
+                                  "black_concrete 0.27 2.11 0.05 0.06 0.10 0.06",
+                                  "black_concrete -0.33 2.11 0.05 0.06 0.10 0.06"};
+                          case "kacamata" -> new String[] {
+                                  "black_concrete 0.03 1.60 0.26 0.19 0.11 0.03",
+                                  "black_concrete -0.22 1.60 0.26 0.19 0.11 0.03",
+                                  "black_concrete 0.22 1.66 0.00 0.05 0.04 0.29",
+                                  "black_concrete -0.27 1.66 0.00 0.05 0.04 0.29",
+                                  "black_concrete -0.03 1.67 0.26 0.06 0.03 0.03"};
+                          case "jetpack" -> new String[] {
+                                  "iron_block 0.03 0.80 -0.34 0.20 0.55 0.20",
+                                  "iron_block -0.23 0.80 -0.34 0.20 0.55 0.20",
+                                  "red_concrete 0.06 1.35 -0.31 0.14 0.10 0.14",
+                                  "red_concrete -0.20 1.35 -0.31 0.14 0.10 0.14",
+                                  "magma_block 0.07 0.68 -0.30 0.12 0.12 0.12",
+                                  "magma_block -0.19 0.68 -0.30 0.12 0.12 0.12"};
+                          default -> new String[0];
+                  };
               }
 
               private void punch(int count) {
@@ -1132,6 +1302,7 @@ jobs:
                       freezeSeconds = get("freeze.sec").isEmpty() ? 5 : number("freeze.sec");
                       punchPower = get("punch.power").isEmpty() ? 3 : number("punch.power");
                       punchSpeed = get("punch.speed").isEmpty() ? 3 : number("punch.speed");
+                  cosmetic = Math.max(0, number("cosmetic"));
                       notifSize = get("notif.size").isEmpty() ? 100 : number("notif.size");
                       for (int i = 0; i < 4; i++) {
                           hudX[i] = number("hud.x" + i);
@@ -1563,6 +1734,7 @@ jobs:
               public void onInitializeClient() {
                   HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("parkourlive", "hud"), (graphics, delta) -> {
                       Minecraft mc = Minecraft.getInstance();
+                      Online.draw(graphics, mc);
                       if (mc.level == null || ParkourLive.hudTime.isEmpty()) return;
                       long phase = System.currentTimeMillis() % 22000;
                       String credit = phase >= 4000 && phase < 11000 ? "mod by Zyanxiters" : phase >= 15000 ? "MOD ZYAN" : "";
@@ -1600,6 +1772,7 @@ jobs:
                       Overlay.draw(graphics, mc);
                   });
                   Overlay.registerKeys();
+                  Online.start();
               // Badge punch bisa disentuh saat chat atau menu pause terbuka
               ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
                   if (!(screen instanceof net.minecraft.client.gui.screens.ChatScreen) && !(screen instanceof PauseScreen)) return;
@@ -2064,6 +2237,14 @@ jobs:
                   }
               }
 
+              static net.minecraft.world.item.Item cosmeticIcon(int i) {
+                  return new net.minecraft.world.item.Item[] {Items.ARMOR_STAND, Items.GOLDEN_HELMET,
+                          Items.DRAGON_HEAD, Items.ELYTRA, Items.LEATHER_CHESTPLATE, Items.NETHER_STAR,
+                          Items.CREEPER_HEAD, Items.WITHER_SKELETON_SKULL, Items.DIAMOND_HELMET,
+                          Items.NETHERITE_CHESTPLATE, Items.POPPY, Items.BLAZE_POWDER, Items.NOTE_BLOCK,
+                          Items.AMETHYST_SHARD, Items.COAL, Items.SWEET_BERRIES, Items.ENDER_EYE, Items.FEATHER, Items.GOLD_INGOT, Items.BLAZE_ROD, Items.SPYGLASS, Items.FIREWORK_ROCKET}[i];
+              }
+
               private static void drawShield(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
                   String text = "SHIELD " + ParkourLive.shield + (ParkourLive.shield >= 100 ? " MAX" : "");
                   int w = mc.font.width(text) + 28;
@@ -2096,6 +2277,113 @@ jobs:
                   g.text(mc.font, state, x + 22 + mc.font.width(name0), badgeY + 4, color);
               }
 
+          }
+          EOF
+          cat > parkourlive/src/main/java/com/parkourlive/Online.java <<'EOF'
+          package com.parkourlive;
+
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.GuiGraphicsExtractor;
+
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URI;
+          import java.nio.charset.StandardCharsets;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          /** Daftar pengguna mod yang sedang online (tahan TAB). */
+          final class Online {
+              // Saluran bersama di ntfy.sh (gratis, tanpa daftar); semua pengguna mod memakai yang sama
+              private static final String URL = "https://ntfy.sh/parkourlive-online-7qk3v9xw2m";
+              private static long sentAt;
+
+              private static volatile List<String> names = List.of();
+              private static volatile String state = "Menyambung...";
+
+              static void start() {
+                  Thread thread = new Thread(() -> {
+                      while (true) {
+                          try {
+                              update();
+                          } catch (Exception e) {
+                              names = List.of();
+                              state = "Gagal tersambung";
+                          }
+                          try {
+                              Thread.sleep(60_000);
+                          } catch (InterruptedException e) {
+                              return;
+                          }
+                      }
+                  }, "parkourlive-online");
+                  thread.setDaemon(true);
+                  thread.start();
+              }
+
+              private static void update() throws Exception {
+                  String name = Minecraft.getInstance().getUser().getName().replaceAll("[^A-Za-z0-9_]", "");
+                  if (name.isEmpty()) return;
+                  if (name.length() > 16) name = name.substring(0, 16);
+                  // Kirim kabar tiap 5 menit saja supaya tidak melewati batas harian ntfy
+                  if (System.currentTimeMillis() - sentAt >= 300_000) {
+                      request("POST", "", name);
+                      sentAt = System.currentTimeMillis();
+                  }
+                  List<String> list = new ArrayList<>();
+                  // Server hanya mengirim kabar 11 menit terakhir, jadi jam HP tidak berpengaruh
+                  for (String line : request("GET", "/json?poll=1&since=11m", null).split("\n")) {
+                      if (line.isBlank()) continue;
+                      JsonObject m = JsonParser.parseString(line).getAsJsonObject();
+                      if (!m.has("message") || !"message".equals(m.get("event").getAsString())) continue;
+                      String user = m.get("message").getAsString();
+                      if (user.matches("[A-Za-z0-9_]{1,16}") && !list.contains(user)) list.add(user);
+                  }
+                  list.sort(String.CASE_INSENSITIVE_ORDER);
+                  names = list;
+                  state = "";
+              }
+
+              private static String request(String method, String path, String body) throws Exception {
+                  HttpURLConnection c = (HttpURLConnection) URI.create(URL + path).toURL().openConnection();
+                  c.setRequestMethod(method);
+                  c.setConnectTimeout(8000);
+                  c.setReadTimeout(8000);
+                  if (body != null) {
+                      c.setDoOutput(true);
+                      try (OutputStream out = c.getOutputStream()) {
+                          out.write(body.getBytes(StandardCharsets.UTF_8));
+                      }
+                  }
+                  try (var in = c.getInputStream()) {
+                      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                  }
+              }
+
+              static void draw(GuiGraphicsExtractor g, Minecraft mc) {
+                  if (mc.level == null || !mc.options.keyPlayerList.isDown()) return;
+                  List<String> list = names;
+                  String title = state.isEmpty() ? "PARKOUR LIVE - " + list.size() + " ONLINE" : state;
+                  int rows = Math.max(1, (g.guiHeight() - 80) / 11);
+                  int shown = Math.min(list.size(), rows * 3);
+                  int columns = Math.max(1, (shown + rows - 1) / rows);
+                  int cell = 110;
+                  int width = Math.max(columns * cell, mc.font.width(title) + 12);
+                  int height = 18 + Math.min(shown, rows) * 11 + (shown < list.size() ? 11 : 0);
+                  int x = (g.guiWidth() - width) / 2, y = 40;
+                  g.fill(x, y, x + width, y + height, 0xC0000000);
+                  g.text(mc.font, title, x + (width - mc.font.width(title)) / 2, y + 5, 0xFF55FFFF);
+                  for (int i = 0; i < shown; i++) {
+                      int cx = x + i / rows * cell, cy = y + 18 + i % rows * 11;
+                      g.fill(cx + 4, cy + 2, cx + 8, cy + 6, 0xFF55FF55);
+                      g.text(mc.font, list.get(i), cx + 12, cy, 0xFFFFFFFF);
+                  }
+                  if (shown < list.size()) {
+                      g.text(mc.font, "+" + (list.size() - shown) + " lainnya", x + 6, y + height - 11, 0xFFAAAAAA);
+                  }
+              }
           }
           EOF
           cat > parkourlive/src/main/java/com/parkourlive/GiftImages.java <<'EOF'
@@ -2560,6 +2848,25 @@ jobs:
               private static long levelAt, winSeen;
               private static CameraType oldCamera;
 
+              // Model kosmetik ditempel ke pemain di client supaya tidak tertinggal
+              private static void follow(Minecraft mc) {
+                  var p = mc.player;
+                  if (p == null) return;
+                  for (int id : ParkourLive.cosmeticIds) {
+                      var e = mc.level.getEntity(id);
+                      if (e == null) continue;
+                      e.setPos(p.getX(), p.getY(), p.getZ());
+                      e.xo = p.xo;
+                      e.yo = p.yo;
+                      e.zo = p.zo;
+                      e.xOld = p.xOld;
+                      e.yOld = p.yOld;
+                      e.zOld = p.zOld;
+                      e.setYRot(p.getYRot());
+                      e.yRotO = p.yRotO;
+                  }
+              }
+
               static void registerKeys() {
                   KeyMapping.Category category = KeyMapping.Category.register(
                           Identifier.fromNamespaceAndPath("parkourlive", "main"));
@@ -2594,6 +2901,7 @@ jobs:
 
               private static void tick(Minecraft mc) {
                   if (mc.level == null) return;
+                  follow(mc);
                   while (menu.consumeClick()) mc.gui.setScreen(new SettingsScreen(null));
                   for (int i = 0; i < SLOTS.size(); i++) {
                       while (SLOTS.get(i).consumeClick()) ParkourLive.instance.queue(ParkourLive.keyAction[i]);
@@ -2693,6 +3001,10 @@ jobs:
 
               private static void alert(GuiGraphicsExtractor g, Minecraft mc, long age) {
                   float pop = age < 200 ? age / 200f * 1.25f : age < 320 ? 1.25f - (age - 200) / 480f : 1f;
+                  String title = ParkourLive.alertTitle;
+                  int cut = title.lastIndexOf(" ×");
+                  String times = cut < 0 ? "" : title.substring(cut + 1);
+                  if (cut >= 0) title = title.substring(0, cut);
                   boolean bad = ParkourLive.alertAction.startsWith("turun") || ParkourLive.alertAction.startsWith("reset");
                   g.pose().pushMatrix();
                   g.pose().scale(pop, pop);
@@ -2706,7 +3018,8 @@ jobs:
                               : action.equals("freeze") ? Items.SNOWBALL : Items.NETHER_STAR), -8, -8);
                       g.pose().popMatrix();
                   }
-                  centered(g, mc, ParkourLive.alertTitle + "!", 0, 30, 3f, bad ? 0xFFFF4040 : 0xFFFFA820);
+                  centered(g, mc, times, 50, 2, 3f, 0xFFFFFFFF);
+                  centered(g, mc, title + "!", 0, 30, 3f, bad ? 0xFFFF4040 : 0xFFFFA820);
                   centered(g, mc, "By " + ParkourLive.alertName, 0, 58, 1.5f, 0xFFFFFF55);
                   g.pose().popMatrix();
               }
@@ -2846,7 +3159,7 @@ jobs:
                       boolean hover = on && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
                       String text = button.getMessage().getString();
                       boolean tab = text.equals("Koneksi") || text.equals("Gift") || text.equals("Level")
-                              || text.equals("Map Parkour") || text.equals("Sound");
+                              || text.equals("Map Parkour") || text.equals("Sound") || text.equals("Kosmetik");
                       boolean status = !on && !tab;
                       int top = 0xFF2A2E4C, low = 0xFF1A1D33, edge = 0xFF3B4170;
                       if (!on && tab) {
@@ -2885,7 +3198,8 @@ jobs:
                           round(g, x + 7, y + h / 2 - 3, 6, 6, blink ? edge : 0x80FFFFFF);
                       }
                       var icon = w < 70 ? null : tab && text.equals("Koneksi") ? Items.ENDER_PEARL
-                          : text.equals("Level") ? Items.EXPERIENCE_BOTTLE
+                          : text.equals("Kosmetik") ? Items.GOLDEN_HELMET
+                    : text.equals("Level") ? Items.EXPERIENCE_BOTTLE
                           : text.equals("Gift") ? Items.CAKE
                           : text.contains("Timer") ? Items.CLOCK
                           : text.contains("Pengaturan") ? Items.COMPARATOR
@@ -3358,6 +3672,48 @@ jobs:
             "turun": {"sounds": ["parkourlive:turun"]}
           }
           EOF
+          cat > parkourlive/src/main/java/com/parkourlive/CosmeticScreen.java <<'EOF'
+          package com.parkourlive;
+
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.gui.components.Button;
+          import net.minecraft.client.gui.screens.Screen;
+          import net.minecraft.network.chat.Component;
+
+          /** Pilih kosmetik yang dipakai karakter. */
+          public class CosmeticScreen extends ModernScreen {
+              private final Screen parent;
+
+              public CosmeticScreen(Screen parent) {
+                  super(Component.literal("Kosmetik"));
+                  this.parent = parent;
+              }
+
+              @Override
+              protected void init() {
+                  int top = height / 2 - 100;
+                  for (int i = 0; i < ParkourLive.COSMETICS.length; i++) {
+                      int pick = i;
+                      String mark = i == ParkourLive.cosmetic ? "§a> " : "";
+                      add(width / 2 - 162 + i % 3 * 109, top + i / 3 * 22, 106, mark + ParkourLive.COSMETICS[i][0], b -> {
+                          ParkourLive.cosmetic = pick;
+                          ParkourLive.instance.set("cosmetic", String.valueOf(pick));
+                          rebuildWidgets();
+                      });
+                  }
+                  add(width / 2 - 75, top + 8 * 22 + 4, 150, "Selesai", b -> onClose());
+              }
+
+              private void add(int x, int y, int w, String text, Button.OnPress action) {
+                  addRenderableWidget(Button.builder(Component.literal(text), action).bounds(x, y, w, 20).build());
+              }
+
+              @Override
+              public void onClose() {
+                  Minecraft.getInstance().gui.setScreen(parent);
+              }
+          }
+          EOF
           cat > parkourlive/src/main/java/com/parkourlive/SettingsScreen.java <<'EOF'
           package com.parkourlive;
 
@@ -3428,6 +3784,7 @@ jobs:
                           rebuildWidgets();
                       }).active = tab != n;
                   }
+                  button(side, y0 + 120, 94, "Kosmetik", b -> Minecraft.getInstance().gui.setScreen(new CosmeticScreen(this)));
                   status = null;
                   if (tab == 0) connectionTab(mod, x, w);
                   else if (tab == 1 && picking != null) picker(mod, x, w);
@@ -3452,6 +3809,14 @@ jobs:
                       ParkourLive.raceOn = !ParkourLive.raceOn;
                       if (ParkourLive.raceOn) ParkourLive.adminQueue.add("race");
                       rebuildWidgets();
+                  });
+                  button(x, menuTop() + 176, w, "§aAdd Player (Buka Mabar)", b -> {
+                      var server = Minecraft.getInstance().getSingleplayerServer();
+                      if (server == null) return;
+                      // Perintah bawaan Minecraft; hasil dan port muncul di chat
+                      server.execute(() -> server.getCommands().performPrefixedCommand(
+                              server.createCommandSourceStack(), "publish false survival 25565"));
+                      Minecraft.getInstance().gui.setScreen(null);
                   });
               }
 
@@ -3596,7 +3961,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "parkourlive",
-            "version": "8.3.0",
+            "version": "8.6.2",
             "name": "Parkour Live",
             "environment": "*",
             "entrypoints": { "main": ["com.parkourlive.ParkourLive"], "client": ["com.parkourlive.ParkourLiveClient"] },
